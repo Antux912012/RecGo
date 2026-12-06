@@ -13,6 +13,7 @@ typedef struct {
     GPtrArray *cameras;
     GPtrArray *microphones;
     gboolean mic_enabled;
+    gboolean separate_audio_tracks;
     RecGoLayoutPreset layout;
     RecGoWebcamShape shape;
     gdouble overlay_x;
@@ -375,7 +376,23 @@ append_audio_branch (GString *s, const SavedRecordConfig *cfg)
     const gchar *mute_str = cfg->mic_enabled ? "false" : "true";
     gboolean has_vol = recgo_has_gst_element ("volume");
 
-    if (recgo_has_gst_element ("audiomixer")) {
+    if (cfg->separate_audio_tracks && cfg->microphones->len > 1) {
+        for (guint i = 0; i < cfg->microphones->len; i++) {
+            const RecGoDeviceInfo *mic = g_ptr_array_index (cfg->microphones, i);
+            gchar *src = recgo_device_info_build_source_pipeline (mic);
+            if (!src)
+                continue;
+            g_string_append_printf (s,
+                " %s ! queue max-size-time=200000000 ! "
+                "audioconvert ! audioresample ! audiorate ! "
+                "audio/x-raw,format=F32LE,rate=48000,channels=2 ! ",
+                src);
+            if (has_vol)
+                g_string_append_printf (s, "volume name=mic_vol_%u mute=%s ! ", i, mute_str);
+            g_string_append_printf (s, "%s ! queue ! mux.", audio_enc);
+            g_free (src);
+        }
+    } else if (recgo_has_gst_element ("audiomixer")) {
         g_string_append_printf (s,
             " audiomixer name=amix latency=40000000 alignment-threshold=40000000 ! "
             "audioconvert ! audioresample ! audiorate ! "
@@ -946,6 +963,7 @@ recgo_recorder_new (const RecGoRecordConfig *cfg, GError **error)
     self->cfg.cameras = clone_device_array (cfg->cameras);
     self->cfg.microphones = clone_device_array (cfg->microphones);
     self->cfg.mic_enabled = cfg->mic_enabled;
+    self->cfg.separate_audio_tracks = cfg->separate_audio_tracks;
     self->cfg.layout = cfg->layout;
     self->cfg.shape = cfg->shape;
     self->cfg.overlay_x = cfg->overlay_x;

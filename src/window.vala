@@ -46,8 +46,12 @@ namespace RecGo {
         private Gtk.Label rec_label;
         private Gtk.ToggleButton btn_pause;
         private Gtk.Button btn_stop;
+        private Gtk.Button btn_mark;
+        private Gtk.Button btn_replay;
         private Gtk.Label osd_dot;
         private Gtk.Label osd_text;
+        private Adw.ViewSwitcher switcher;
+        private Gtk.Box size_box;
 
         private GLib.GenericArray<Gst.CodecInfo> supported_codecs;
         private int selected_codec_idx = 0;
@@ -72,6 +76,9 @@ namespace RecGo {
         private bool guard_cam_toggle = false;
         private bool guard_cd_dd = false;
         private bool guard_scale = false;
+        private GLib.GenericArray<int64?> recording_markers = new GLib.GenericArray<int64?> ();
+        private bool is_replay_buffer_save = false;
+        private GLib.Cancellable? replay_cancellable = null;
         private string gpu_summary = "Software CPU";
 
         public signal void control_state_changed ();
@@ -265,7 +272,7 @@ namespace RecGo {
             win_title = new Adw.WindowTitle ("RecGo", codec_desc);
 
             view_stack = new Adw.ViewStack ();
-            var switcher = new Adw.ViewSwitcher ();
+            switcher = new Adw.ViewSwitcher ();
             switcher.set_stack (view_stack);
             switcher.set_policy (Adw.ViewSwitcherPolicy.WIDE);
             header.set_title_widget (switcher);
@@ -401,8 +408,19 @@ namespace RecGo {
             stop_box.append (stop_label);
             btn_stop.set_child (stop_box);
             btn_stop.set_css_classes ({ "pill" });
-            btn_stop.set_tooltip_text ("Stop & Save Recording");
+            btn_stop.set_tooltip_text ("Stop &amp; Save Recording");
             btn_stop.set_sensitive (false);
+
+            btn_mark = new Gtk.Button.with_label ("Mark (M)");
+            btn_mark.set_css_classes ({ "pill" });
+            btn_mark.set_tooltip_text ("Add Live Chapter Marker during recording (M)");
+            btn_mark.set_sensitive (false);
+            btn_mark.clicked.connect (() => add_live_chapter_marker ());
+
+            btn_replay = new Gtk.Button.with_label ("Save Last 30s");
+            btn_replay.set_css_classes ({ "pill" });
+            btn_replay.set_tooltip_text ("Save the last 30 seconds as a Replay Buffer clip");
+            btn_replay.clicked.connect (() => save_replay_buffer_action ());
 
             var osd_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
             osd_box.add_css_class ("camera-osd-badge");
@@ -429,15 +447,17 @@ namespace RecGo {
             left_status_box.append (status_label);
             action_bar.pack_start (left_status_box);
 
-            var box_controls = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12);
+            var box_controls = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
             box_controls.set_halign (Gtk.Align.CENTER);
             box_controls.append (btn_preview_screen);
             box_controls.append (btn_record);
             box_controls.append (btn_pause);
             box_controls.append (btn_stop);
+            box_controls.append (btn_mark);
+            box_controls.append (btn_replay);
             action_bar.set_center_widget (box_controls);
 
-            var size_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+            size_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
             var size_label = new Gtk.Label ("Webcam Size");
             size_label.add_css_class ("dim-label");
             size_scale = new Gtk.Scale.with_range (Gtk.Orientation.HORIZONTAL, 0.10, 0.65, 0.01);
@@ -462,6 +482,26 @@ namespace RecGo {
             toolbar_view.set_content (view_stack);
             toast_overlay.set_child (toolbar_view);
             set_content (toast_overlay);
+
+            // Responsive Libadwaita Breakpoint for narrow / mobile viewports
+            var bp = new Adw.Breakpoint (Adw.BreakpointCondition.parse ("max-width: 760sp"));
+            bp.add_setter (switcher, "policy", Adw.ViewSwitcherPolicy.NARROW);
+            bp.add_setter (status_label, "visible", false);
+            bp.add_setter (size_box, "visible", false);
+            add_breakpoint (bp);
+
+            // Keyboard shortcut: M for live chapter marker while recording
+            var key_ctrl = new Gtk.EventControllerKey ();
+            key_ctrl.key_pressed.connect ((keyval, keycode, state) => {
+                if (view_stack.get_visible_child_name () == "record" && is_recording) {
+                    if (Gdk.keyval_to_lower (keyval) == Gdk.Key.m) {
+                        add_live_chapter_marker ();
+                        return true;
+                    }
+                }
+                return false;
+            });
+            ((Gtk.Widget) this).add_controller (key_ctrl);
 
             connect_ui_signals ();
         }
@@ -1138,6 +1178,7 @@ namespace RecGo {
             cfg.cameras = cameras;
             cfg.microphones = mics;
             cfg.mic_enabled = mic_toggle.get_active ();
+            cfg.separate_audio_tracks = settings.get_boolean ("separate-audio-tracks", false);
             cfg.layout = layout;
             cfg.shape = shape;
             cfg.overlay_x = preview.overlay_x;
@@ -1173,6 +1214,7 @@ namespace RecGo {
                 is_recording = true;
                 is_paused = false;
                 elapsed_seconds = 0;
+                recording_markers.remove_range (0, recording_markers.length);
                 osd_text.set_text ("REC  00:00:00");
                 osd_dot.set_css_classes ({ "camera-osd-dot", "recording" });
                 preview.set_recording_state (true, false);
@@ -1180,6 +1222,7 @@ namespace RecGo {
                 btn_record.set_sensitive (false);
                 btn_pause.set_sensitive (true);
                 btn_stop.set_sensitive (true);
+                btn_mark.set_sensitive (true);
                 string enc_desc = recorder.get_encoder_description ();
                 status_label.set_text ("Recording [%s] -> %s".printf (enc_desc, out_path));
                 toast_overlay.add_toast (new Adw.Toast ("Recording with %s".printf (enc_desc)));
@@ -1223,11 +1266,98 @@ namespace RecGo {
             status_label.set_text ("Finalizing recording file...");
             btn_stop.set_sensitive (false);
             btn_pause.set_sensitive (false);
+            btn_mark.set_sensitive (false);
             recorder.stop_async ();
+        }
+
+        private void add_live_chapter_marker () {
+            if (!is_recording)
+                return;
+            int64 ms = (int64) elapsed_seconds * 1000;
+            recording_markers.add (ms);
+            uint hrs = (uint) (elapsed_seconds / 3600);
+            uint mins = (uint) ((elapsed_seconds % 3600) / 60);
+            uint secs = (uint) (elapsed_seconds % 60);
+            toast_overlay.add_toast (new Adw.Toast ("Chapter %u marked at %02u:%02u:%02u".printf (
+                recording_markers.length, hrs, mins, secs)));
+        }
+
+        private void save_replay_buffer_action () {
+            if (is_recording && recorder != null) {
+                is_replay_buffer_save = true;
+                toast_overlay.add_toast (new Adw.Toast ("Saving last 30s replay clip..."));
+                stop_recording_action ();
+                return;
+            }
+            if (last_saved_path != "" && GLib.FileUtils.test (last_saved_path, GLib.FileTest.EXISTS)) {
+                export_last_30s_from_file (last_saved_path);
+                return;
+            }
+            // Arm & start a rolling capture session immediately
+            toast_overlay.add_toast (new Adw.Toast ("Starting Replay Buffer capture — click Save Last 30s when ready"));
+            start_recording_action ();
+        }
+
+        private void export_last_30s_from_file (string src_path) {
+            if (!Gst.ffmpeg_available ()) {
+                toast_overlay.add_toast (new Adw.Toast ("FFmpeg is required for Replay Buffer trimming"));
+                return;
+            }
+            string? videos_dir = GLib.Environment.get_user_special_dir (GLib.UserDirectory.VIDEOS);
+            if (videos_dir == null) videos_dir = "/tmp";
+            var now = new GLib.DateTime.now_local ();
+            string ts = now.format ("%Y-%m-%d_%H-%M-%S") ?? "replay";
+            string out_path = GLib.Path.build_filename (videos_dir, "RecGo-Replay-%s.mp4".printf (ts));
+
+            uint64 total_ms = (elapsed_seconds > 0) ? elapsed_seconds * 1000 : 30000;
+            uint64 start_ms = (total_ms > 30000) ? (total_ms - 30000) : 0;
+            Gst.EditSegment seg = { start_ms, total_ms };
+            Gst.EditSegment[] segs = { seg };
+            Gst.FfmpegExportOptions opts = {
+                Gst.ExportPreset.STREAM_COPY,
+                false,
+                false
+            };
+
+            if (replay_cancellable != null) {
+                replay_cancellable.cancel ();
+            }
+            replay_cancellable = new GLib.Cancellable ();
+            Gst.ffmpeg_export_async.begin (src_path, out_path, segs, opts, replay_cancellable, (obj, res) => {
+                try {
+                    Gst.ffmpeg_export_async.end (res);
+                    editor_view.add_and_select_clip (out_path);
+                    toast_overlay.add_toast (new Adw.Toast ("Saved 30s Replay clip: %s".printf (
+                        GLib.Path.get_basename (out_path))));
+                } catch (GLib.Error e) {
+                    toast_overlay.add_toast (new Adw.Toast ("Replay save failed: %s".printf (e.message)));
+                }
+            });
+        }
+
+        private void write_chapters_sidecar (string video_path, int64[] markers_ms) {
+            if (markers_ms.length == 0)
+                return;
+            var sb = new GLib.StringBuilder (";FFMETADATA1\n");
+            for (int i = 0; i < markers_ms.length; i++) {
+                int64 start = markers_ms[i];
+                int64 end = (i + 1 < markers_ms.length) ? markers_ms[i + 1] : (start + 1000);
+                sb.append_printf ("[CHAPTER]\nTIMEBASE=1/1000\nSTART=%s\nEND=%s\ntitle=Chapter %d\n",
+                                  start.to_string (), end.to_string (), i + 1);
+            }
+            try {
+                GLib.FileUtils.set_contents (video_path + ".chapters.txt", sb.str);
+            } catch (GLib.Error e) {
+                // Non-fatal
+            }
         }
 
         private void on_recorder_stopped () {
             string saved_path = (recorder != null) ? recorder.get_output_path () : last_saved_path;
+            uint64 recorded_secs = elapsed_seconds;
+            bool do_replay_extract = is_replay_buffer_save;
+            is_replay_buffer_save = false;
+
             recorder = null;
             is_recording = false;
             is_paused = false;
@@ -1236,6 +1366,7 @@ namespace RecGo {
             osd_dot.set_css_classes ({ "camera-osd-dot", "standby" });
             preview.set_recording_state (false, false);
             btn_pause.set_active (false);
+            btn_mark.set_sensitive (false);
             btn_record.set_sensitive (true);
             btn_preview_screen.set_sensitive (true);
 
@@ -1253,10 +1384,23 @@ namespace RecGo {
                 start_screen_previews_from_session (active_session);
             }
 
+            int64[] marker_arr = new int64[recording_markers.length];
+            for (uint i = 0; i < recording_markers.length; i++) {
+                marker_arr[i] = recording_markers.get (i);
+            }
+
+            if (do_replay_extract && saved_path != "") {
+                elapsed_seconds = recorded_secs;
+                export_last_30s_from_file (saved_path);
+                elapsed_seconds = 0;
+            }
+
             status_label.set_text ("Recording saved to Videos folder");
             var toast = new Adw.Toast ("Video saved to Videos folder");
             if (saved_path != "") {
-                editor_view.add_and_select_clip (saved_path);
+                last_saved_path = saved_path;
+                write_chapters_sidecar (saved_path, marker_arr);
+                editor_view.add_and_select_clip (saved_path, marker_arr);
                 toast.set_button_label ("Edit");
                 toast.button_clicked.connect (() => {
                     view_stack.set_visible_child_name ("edit");

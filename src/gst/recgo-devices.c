@@ -46,6 +46,7 @@ recgo_device_info_copy (const RecGoDeviceInfo *info)
     copy->gst_value = g_strdup (info->gst_value);
     copy->kind = info->kind;
     copy->is_default = info->is_default;
+    copy->is_monitor = info->is_monitor;
     return copy;
 }
 
@@ -122,16 +123,21 @@ device_to_info (GstDevice *device, RecGoDeviceKind kind)
         const gchar *node_name = props ? gst_structure_get_string (props, "node.name") : NULL;
         const gchar *pa_name = props ? gst_structure_get_string (props, "device.string") : NULL;
         const gchar *api = props ? gst_structure_get_string (props, "device.api") : NULL;
+        const gchar *dev_class = props ? gst_structure_get_string (props, "device.class") : NULL;
 
-        /* Skip monitor loopback sources unless explicitly needed */
-        if (node_name && g_str_has_suffix (node_name, ".monitor"))
-            goto out;
+        gboolean is_mon = (node_name && g_str_has_suffix (node_name, ".monitor"))
+                       || (pa_name && g_str_has_suffix (pa_name, ".monitor"))
+                       || (g_strcmp0 (dev_class, "monitor") == 0);
 
         const gchar *source_id = node_name ? node_name : pa_name;
         if (source_id && *source_id) {
             info = g_new0 (RecGoDeviceInfo, 1);
             info->id = g_strdup (source_id);
-            info->display_name = g_strdup (display_name ? display_name : source_id);
+            if (is_mon && display_name && !strstr (display_name, "Desktop") && !strstr (display_name, "Monitor")) {
+                info->display_name = g_strdup_printf ("Desktop Audio: %s", display_name);
+            } else {
+                info->display_name = g_strdup (display_name ? display_name : source_id);
+            }
             if (g_strcmp0 (api, "pipewire") == 0) {
                 info->gst_element = g_strdup ("pipewiresrc");
                 info->gst_prop = g_strdup ("target-object");
@@ -141,6 +147,7 @@ device_to_info (GstDevice *device, RecGoDeviceKind kind)
             }
             info->gst_value = g_strdup (source_id);
             info->kind = RECGO_DEVICE_MICROPHONE;
+            info->is_monitor = is_mon;
             if (props)
                 gst_structure_get_boolean (props, "is-default", &info->is_default);
         }

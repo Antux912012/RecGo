@@ -1,5 +1,25 @@
 namespace RecGo {
 
+    public class TimelineSegment : GLib.Object {
+        public int64 start_ms { get; set; }
+        public int64 end_ms { get; set; }
+
+        public TimelineSegment (int64 start_ms, int64 end_ms) {
+            this.start_ms = start_ms;
+            this.end_ms = end_ms;
+        }
+    }
+
+    public class TimelineMarker : GLib.Object {
+        public int64 pos_ms { get; set; }
+        public string label { get; set; }
+
+        public TimelineMarker (int64 pos_ms, string label) {
+            this.pos_ms = pos_ms;
+            this.label = label;
+        }
+    }
+
     public class TimelineWidget : Gtk.Widget {
         public int64 duration_ms { get; private set; default = 0; }
         public int64 position_ms { get; private set; default = 0; }
@@ -8,18 +28,21 @@ namespace RecGo {
 
         public signal void seek_requested (int64 pos_ms);
         public signal void range_changed (int64 in_ms, int64 out_ms);
+        public signal void segments_changed ();
 
-        private GLib.GenericArray<int64?> split_points = new GLib.GenericArray<int64?> ();
+        private GLib.GenericArray<TimelineSegment> segments = new GLib.GenericArray<TimelineSegment> ();
+        private GLib.GenericArray<TimelineMarker> markers = new GLib.GenericArray<TimelineMarker> ();
+
         private enum DragTarget { NONE, PLAYHEAD, IN_HANDLE, OUT_HANDLE }
         private DragTarget drag_target = DragTarget.NONE;
 
-        private const float RULER_H = 24.0f;
+        private const float RULER_H = 26.0f;
         private const float PAD_X = 14.0f;
 
         construct {
             hexpand = true;
             vexpand = false;
-            set_size_request (-1, 132);
+            set_size_request (-1, 136);
             overflow = Gtk.Overflow.HIDDEN;
 
             var click = new Gtk.GestureClick ();
@@ -85,7 +108,12 @@ namespace RecGo {
             in_point_ms = 0;
             out_point_ms = duration_ms;
             position_ms = 0;
-            split_points.remove_range (0, split_points.length);
+            segments.remove_range (0, segments.length);
+            if (duration_ms > 0) {
+                segments.add (new TimelineSegment (0, duration_ms));
+            }
+            markers.remove_range (0, markers.length);
+            segments_changed ();
             queue_draw ();
         }
 
@@ -112,19 +140,98 @@ namespace RecGo {
             queue_draw ();
         }
 
-        public void add_split_at_playhead () {
-            if (duration_ms <= 0) return;
-            if (position_ms > in_point_ms + 100 && position_ms < out_point_ms - 100) {
-                split_points.add (position_ms);
-                queue_draw ();
+        public bool add_split_at_playhead () {
+            if (duration_ms <= 0) return false;
+            for (uint i = 0; i < segments.length; i++) {
+                var seg = segments.get (i);
+                if (position_ms > seg.start_ms + 150 && position_ms < seg.end_ms - 150) {
+                    int64 orig_end = seg.end_ms;
+                    seg.end_ms = position_ms;
+                    var right = new TimelineSegment (position_ms, orig_end);
+                    segments.insert ((int) i + 1, right);
+                    segments_changed ();
+                    queue_draw ();
+                    return true;
+                }
             }
+            return false;
+        }
+
+        public bool ripple_delete_at_playhead () {
+            if (duration_ms <= 0 || segments.length <= 1)
+                return false;
+
+            for (uint i = 0; i < segments.length; i++) {
+                var seg = segments.get (i);
+                if (position_ms >= seg.start_ms && position_ms <= seg.end_ms) {
+                    segments.remove_index (i);
+                    if (i < segments.length) {
+                        position_ms = segments.get (i).start_ms;
+                    } else if (segments.length > 0) {
+                        position_ms = segments.get (segments.length - 1).end_ms;
+                    }
+                    seek_requested (position_ms);
+                    segments_changed ();
+                    queue_draw ();
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public void add_marker_at_playhead (string? label = null) {
+            if (duration_ms <= 0) return;
+            add_marker_at_ms (position_ms, label);
+        }
+
+        public void add_marker_at_ms (int64 ms, string? label = null) {
+            int64 clamped = (duration_ms > 0) ? ms.clamp (0, duration_ms) : int64.max (0, ms);
+            string text = (label != null && label != "")
+                ? label
+                : "M%u".printf (markers.length + 1);
+            markers.add (new TimelineMarker (clamped, text));
+            queue_draw ();
+        }
+
+        public uint get_active_segment_count () {
+            return get_active_segments ().length;
+        }
+
+        public uint get_marker_count () {
+            return markers.length;
+        }
+
+        public Gst.EditSegment[] get_active_segments () {
+            var out = new GLib.GenericArray<Gst.EditSegment?> ();
+            for (uint i = 0; i < segments.length; i++) {
+                var seg = segments.get (i);
+                int64 s = int64.max (seg.start_ms, in_point_ms);
+                int64 e = int64.min (seg.end_ms, out_point_ms);
+                if (e > s + 50) {
+                    Gst.EditSegment es = { (uint64) s, (uint64) e };
+                    out.add (es);
+                }
+            }
+            if (out.length == 0 && out_point_ms > in_point_ms) {
+                Gst.EditSegment fallback = { (uint64) in_point_ms, (uint64) out_point_ms };
+                out.add (fallback);
+            }
+            Gst.EditSegment[] arr = new Gst.EditSegment[out.length];
+            for (uint i = 0; i < out.length; i++) {
+                arr[i] = out.get (i);
+            }
+            return arr;
         }
 
         public void reset_trim () {
             in_point_ms = 0;
             out_point_ms = duration_ms;
-            split_points.remove_range (0, split_points.length);
+            segments.remove_range (0, segments.length);
+            if (duration_ms > 0) {
+                segments.add (new TimelineSegment (0, duration_ms));
+            }
             range_changed (in_point_ms, out_point_ms);
+            segments_changed ();
             queue_draw ();
         }
 
@@ -194,38 +301,52 @@ namespace RecGo {
             if (duration_ms > 0) {
                 float in_x = ms_to_x (in_point_ms);
                 float out_x = ms_to_x (out_point_ms);
-                float seg_w = float.max (4.0f, out_x - in_x);
 
-                // V1 clip block
-                var v1_rect = Graphene.Rect ().init (in_x, v1_y + 2.0f, seg_w, track_h - 4.0f);
-                var v1_round = Gsk.RoundedRect ().init_from_rect (v1_rect, 6.0f);
-                snapshot.push_rounded_clip (v1_round);
-                snapshot.append_color (rgba (0.20f, 0.44f, 0.76f, 0.90f), v1_rect);
-                snapshot.pop ();
-                var v1_bc = rgba (0.45f, 0.68f, 0.95f, 0.95f);
-                snapshot.append_border (v1_round, { 1.5f, 1.5f, 1.5f, 1.5f }, { v1_bc, v1_bc, v1_bc, v1_bc });
+                // Draw each active segment on V1 & A1
+                for (uint i = 0; i < segments.length; i++) {
+                    var seg = segments.get (i);
+                    int64 cs = int64.max (seg.start_ms, in_point_ms);
+                    int64 ce = int64.min (seg.end_ms, out_point_ms);
+                    if (ce <= cs) continue;
 
-                // A1 clip block
-                var a1_rect = Graphene.Rect ().init (in_x, a1_y + 2.0f, seg_w, track_h - 4.0f);
-                var a1_round = Gsk.RoundedRect ().init_from_rect (a1_rect, 6.0f);
-                snapshot.push_rounded_clip (a1_round);
-                snapshot.append_color (rgba (0.16f, 0.56f, 0.45f, 0.90f), a1_rect);
-                snapshot.pop ();
-                var a1_bc = rgba (0.36f, 0.82f, 0.68f, 0.95f);
-                snapshot.append_border (a1_round, { 1.5f, 1.5f, 1.5f, 1.5f }, { a1_bc, a1_bc, a1_bc, a1_bc });
+                    float sx = ms_to_x (cs);
+                    float ex = ms_to_x (ce);
+                    float sw = float.max (4.0f, ex - sx);
+                    bool selected = (position_ms >= cs && position_ms <= ce);
 
-                // Track labels
-                draw_track_label (snapshot, pango_ctx, font, "V1", in_x + 8.0f, v1_y + 13.0f);
-                draw_track_label (snapshot, pango_ctx, font, "A1", in_x + 8.0f, a1_y + 13.0f);
+                    var v1_rect = Graphene.Rect ().init (sx, v1_y + 2.0f, sw, track_h - 4.0f);
+                    var v1_round = Gsk.RoundedRect ().init_from_rect (v1_rect, 5.0f);
+                    snapshot.push_rounded_clip (v1_round);
+                    snapshot.append_color (selected ? rgba (0.24f, 0.50f, 0.84f, 0.94f) : rgba (0.18f, 0.38f, 0.66f, 0.88f), v1_rect);
+                    snapshot.pop ();
+                    var v1_bc = selected ? rgba (0.58f, 0.78f, 1.0f, 0.98f) : rgba (0.40f, 0.60f, 0.86f, 0.85f);
+                    snapshot.append_border (v1_round, { 1.5f, 1.5f, 1.5f, 1.5f }, { v1_bc, v1_bc, v1_bc, v1_bc });
 
-                // Split markers
-                for (uint i = 0; i < split_points.length; i++) {
-                    int64 sp = split_points.get (i);
-                    if (sp > in_point_ms && sp < out_point_ms) {
-                        float sx = ms_to_x (sp);
-                        snapshot.append_color (rgba (0.98f, 0.84f, 0.25f, 0.95f),
-                                               Graphene.Rect ().init (sx - 1.0f, v1_y, 2.0f, (a1_y + track_h) - v1_y));
+                    var a1_rect = Graphene.Rect ().init (sx, a1_y + 2.0f, sw, track_h - 4.0f);
+                    var a1_round = Gsk.RoundedRect ().init_from_rect (a1_rect, 5.0f);
+                    snapshot.push_rounded_clip (a1_round);
+                    snapshot.append_color (selected ? rgba (0.18f, 0.62f, 0.50f, 0.94f) : rgba (0.14f, 0.48f, 0.39f, 0.88f), a1_rect);
+                    snapshot.pop ();
+                    var a1_bc = selected ? rgba (0.42f, 0.88f, 0.74f, 0.98f) : rgba (0.30f, 0.70f, 0.58f, 0.85f);
+                    snapshot.append_border (a1_round, { 1.5f, 1.5f, 1.5f, 1.5f }, { a1_bc, a1_bc, a1_bc, a1_bc });
+
+                    if (sw > 28.0f) {
+                        draw_track_label (snapshot, pango_ctx, font, "V%u".printf (i + 1), sx + 6.0f, v1_y + 13.0f);
+                        draw_track_label (snapshot, pango_ctx, font, "A%u".printf (i + 1), sx + 6.0f, a1_y + 13.0f);
                     }
+                }
+
+                // Timeline markers (cyan/amber flags)
+                for (uint i = 0; i < markers.length; i++) {
+                    var m = markers.get (i);
+                    float mx = ms_to_x (m.pos_ms);
+                    snapshot.append_color (rgba (0.53f, 0.75f, 0.82f, 0.92f),
+                                           Graphene.Rect ().init (mx - 1.0f, RULER_H - 8.0f, 2.0f, h - RULER_H + 4.0f));
+                    var tag = Graphene.Rect ().init (mx - 4.0f, RULER_H - 12.0f, 8.0f, 8.0f);
+                    var tag_round = Gsk.RoundedRect ().init_from_rect (tag, 2.0f);
+                    snapshot.push_rounded_clip (tag_round);
+                    snapshot.append_color (rgba (0.53f, 0.75f, 0.82f, 1.0f), tag);
+                    snapshot.pop ();
                 }
 
                 // In / Out trim handles

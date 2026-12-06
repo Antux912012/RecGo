@@ -11,3 +11,6 @@
 *.deb
 *.rpm
 .DS_Store
+
+*.snap
+target/

@@ -18,6 +18,7 @@ typedef struct {
     gchar *gst_value;    /* Property value to pass to the element */
     RecGoDeviceKind kind;
     gboolean is_default;
+    gboolean is_monitor;
 } RecGoDeviceInfo;
 
 void recgo_device_info_free (RecGoDeviceInfo *info);

@@ -1,12 +1,28 @@
+:root {
+    --recgo-rec-red: #ed333b;
+    --recgo-rec-red-dark: #c01c28;
+    --recgo-rec-red-hover: #f66151;
+    --recgo-rec-red-hover-dark: #d81b2a;
+    --recgo-rec-border: rgba(255, 123, 132, 0.7);
+    --recgo-warn-amber: #e5a50a;
+    --recgo-warn-amber-dark: #c67c00;
+    --recgo-warn-amber-hover: #f6d32d;
+    --recgo-osd-bg: rgba(14, 18, 25, 0.88);
+    --recgo-osd-border: rgba(255, 255, 255, 0.14);
+    --recgo-osd-fg: #f6f8fa;
+    --recgo-standby-dot: #77767b;
+    --recgo-nord-accent: #88c0d0;
+}
+
 .camera-record-btn {
-    background: linear-gradient(180deg, #ed333b 0%, #c01c28 100%);
+    background: linear-gradient(180deg, var(--recgo-rec-red) 0%, var(--recgo-rec-red-dark) 100%);
     color: #ffffff;
     font-weight: 700;
-    border: 1px solid rgba(255, 123, 132, 0.7);
+    border: 1px solid var(--recgo-rec-border);
     padding: 6px 18px;
 }
 .camera-record-btn:hover {
-    background: linear-gradient(180deg, #f66151 0%, #d81b2a 100%);
+    background: linear-gradient(180deg, var(--recgo-rec-red-hover) 0%, var(--recgo-rec-red-hover-dark) 100%);
 }
 .camera-record-btn:disabled {
     background: rgba(120, 120, 120, 0.25);
@@ -15,37 +31,38 @@
 }
 
 .camera-cancel-btn {
-    background: linear-gradient(180deg, #e5a50a 0%, #c67c00 100%);
+    background: linear-gradient(180deg, var(--recgo-warn-amber) 0%, var(--recgo-warn-amber-dark) 100%);
     color: #1a1a1a;
     font-weight: 700;
     border: 1px solid rgba(248, 228, 92, 0.7);
     padding: 6px 18px;
 }
 .camera-cancel-btn:hover {
-    background: linear-gradient(180deg, #f6d32d 0%, #e5a50a 100%);
+    background: linear-gradient(180deg, var(--recgo-warn-amber-hover) 0%, var(--recgo-warn-amber) 100%);
 }
 
 .camera-osd-badge {
-    background: rgba(14, 18, 25, 0.88);
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: var(--recgo-osd-bg);
+    border: 1px solid var(--recgo-osd-border);
     border-radius: 9999px;
     padding: 4px 12px;
 }
 
 .camera-osd-time {
-    color: #f6f8fa;
+    color: var(--recgo-osd-fg);
     font-family: monospace;
     font-weight: 700;
     font-size: 13px;
     letter-spacing: 1.2px;
+    font-variant-numeric: tabular-nums;
 }
 
 .camera-osd-dot.standby {
-    color: #77767b;
+    color: var(--recgo-standby-dot);
 }
 .camera-osd-dot.recording {
-    color: #ed333b;
+    color: var(--recgo-rec-red);
 }
 .camera-osd-dot.paused {
-    color: #f6d32d;
+    color: var(--recgo-warn-amber-hover);
 }

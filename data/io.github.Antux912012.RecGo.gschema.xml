@@ -136,6 +136,11 @@
       <summary>Enabled microphone IDs</summary>
       <description>List of enabled microphone source identifiers (empty = default system microphone).</description>
     </key>
+    <key name="separate-audio-tracks" type="b">
+      <default>false</default>
+      <summary>Separate audio tracks</summary>
+      <description>Record each microphone and desktop audio monitor as an independent audio track instead of mixing them.</description>
+    </key>
     <key name="shortcut-start-stop" type="s">
       <default>'&lt;Control&gt;&lt;Alt&gt;&lt;Shift&gt;R'</default>
       <summary>Start and stop shortcut</summary>

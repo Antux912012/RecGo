@@ -43,6 +43,7 @@ c_sources = files(
   'src/gst/recgo-video-fx.c',
   'src/gst/recgo-preview.c',
   'src/gst/recgo-recorder.c',
+  'src/gst/recgo-ffmpeg.c',
   'src/gst/recgo-editor.c',
 )
 
@@ -92,6 +93,7 @@ test_gst = executable(
     'src/gst/recgo-codecs.c',
     'src/gst/recgo-devices.c',
     'src/gst/recgo-video-fx.c',
+    'src/gst/recgo-ffmpeg.c',
     'src/gst/recgo-editor.c',
   ),
   include_directories: include_directories('src/gst'),

@@ -161,9 +161,18 @@ namespace RecGo {
             dev_page.add (cam_group);
 
             mic_group = new Adw.PreferencesGroup ();
-            mic_group.set_title ("Microphones (Multi-Mic Mixer)");
-            mic_group.set_description ("Enable one or more microphones. Multiple active microphones are mixed automatically.");
+            mic_group.set_title ("Microphones &amp; Desktop Audio");
+            mic_group.set_description ("Enable microphones or PipeWire desktop audio monitor sources. Multiple sources are mixed or recorded as separate tracks.");
             dev_page.add (mic_group);
+
+            var track_group = new Adw.PreferencesGroup ();
+            track_group.set_title ("Multi-Track Audio Routing");
+            var separate_row = new Adw.SwitchRow ();
+            separate_row.set_title ("Record Separate Audio Tracks");
+            separate_row.set_subtitle ("Keep microphones and desktop audio on independent tracks in MKV/MP4 instead of mixing");
+            settings.bind_boolean ("separate-audio-tracks", separate_row, "active", GLib.SettingsBindFlags.DEFAULT, false);
+            track_group.add (separate_row);
+            dev_page.add (track_group);
 
             populate_device_rows ();
             add (dev_page);
@@ -231,8 +240,9 @@ namespace RecGo {
                     string mic_id = mic.id;
                     var row = new Adw.SwitchRow ();
                     row.set_title (mic.display_name);
-                    row.set_subtitle ("%s (%s)".printf (mic.id, mic.gst_element));
-                    bool active = (enabled_mics.length == 0 && (mic.is_default || i == 0))
+                    string role = mic.is_monitor ? "Desktop Audio Monitor" : "Microphone";
+                    row.set_subtitle ("%s • %s (%s)".printf (role, mic.id, mic.gst_element));
+                    bool active = (enabled_mics.length == 0 && !mic.is_monitor && (mic.is_default || i == 0))
                                   || str_in_array (enabled_mics, mic_id);
                     row.set_active (active);
 

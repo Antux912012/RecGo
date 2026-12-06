@@ -68,6 +68,7 @@ namespace RecGo.Gst {
         public string gst_value;
         public DeviceKind kind;
         public bool is_default;
+        public bool is_monitor;
         public DeviceInfo copy ();
     }
 
@@ -157,6 +158,7 @@ namespace RecGo.Gst {
         public unowned GLib.GenericArray<DeviceInfo>? cameras;
         public unowned GLib.GenericArray<DeviceInfo>? microphones;
         public bool mic_enabled;
+        public bool separate_audio_tracks;
         public LayoutPreset layout;
         public WebcamShape shape;
         public double overlay_x;
@@ -191,7 +193,40 @@ namespace RecGo.Gst {
         public signal void error (string message);
     }
 
-    [CCode (cname = "RecGoEditSegment", has_type_id = false, cheader_filename = "recgo-editor.h")]
+    [CCode (cname = "RecGoExportPreset", cprefix = "RECGO_EXPORT_", has_type_id = false, cheader_filename = "recgo-ffmpeg.h")]
+    public enum ExportPreset {
+        STREAM_COPY,
+        H264_MP4,
+        PRORES_MOV,
+        ARCHIVAL_FFV1,
+        GIF_WEBP,
+        AUDIO_ONLY
+    }
+
+    [CCode (cname = "RecGoFfmpegExportOptions", has_type_id = false, cheader_filename = "recgo-ffmpeg.h")]
+    public struct FfmpegExportOptions {
+        public ExportPreset preset;
+        public bool normalize_audio;
+        public bool reduce_noise;
+    }
+
+    [CCode (cname = "recgo_ffmpeg_available", cheader_filename = "recgo-ffmpeg.h")]
+    public bool ffmpeg_available ();
+
+    [CCode (cname = "recgo_export_preset_extension", cheader_filename = "recgo-ffmpeg.h")]
+    public unowned string export_preset_extension (ExportPreset preset);
+
+    [CCode (cname = "recgo_export_preset_label", cheader_filename = "recgo-ffmpeg.h")]
+    public unowned string export_preset_label (ExportPreset preset);
+
+    [CCode (cname = "recgo_ffmpeg_export_async", cheader_filename = "recgo-ffmpeg.h")]
+    public async bool ffmpeg_export_async (string input_path,
+                                           string output_path,
+                                           [CCode (array_length_type = "guint")] EditSegment[] segments,
+                                           FfmpegExportOptions? opts,
+                                           GLib.Cancellable? cancellable = null) throws GLib.Error;
+
+    [CCode (cname = "RecGoEditSegment", has_type_id = false, cheader_filename = "recgo-ffmpeg.h")]
     public struct EditSegment {
         public uint64 start_ms;
         public uint64 end_ms;
@@ -206,6 +241,14 @@ namespace RecGo.Gst {
                                   [CCode (array_length_type = "guint")] EditSegment[] segments,
                                   VideoCodec codec,
                                   ContainerFormat container) throws GLib.Error;
+        public bool export_with_preset_async (string input_path,
+                                              string output_path,
+                                              [CCode (array_length_type = "guint")] EditSegment[] segments,
+                                              ExportPreset preset,
+                                              bool normalize_audio,
+                                              bool reduce_noise,
+                                              VideoCodec fallback_codec,
+                                              ContainerFormat fallback_container) throws GLib.Error;
         public void cancel ();
         public signal void progress (double fraction);
         public signal void finished (bool success, string? error_message);

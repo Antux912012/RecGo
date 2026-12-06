@@ -1,6 +1,7 @@
 #include "recgo-codecs.h"
 #include "recgo-devices.h"
 #include "recgo-video-fx.h"
+#include "recgo-ffmpeg.h"
 #include "recgo-editor.h"
 #include <gst/gst.h>
 #include <assert.h>
@@ -379,6 +380,71 @@ test_editor_lifecycle_and_validation (void)
     g_object_unref (ed);
 }
 
+static gboolean
+argv_contains (GPtrArray *argv, const gchar *needle)
+{
+    for (guint i = 0; i < argv->len; i++) {
+        const gchar *arg = g_ptr_array_index (argv, i);
+        if (arg && strstr (arg, needle) != NULL)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static void
+test_ffmpeg_argv_and_presets (void)
+{
+    /* Availability check must run cleanly without crashing */
+    (void) recgo_ffmpeg_available ();
+
+    g_assert_cmpstr (recgo_export_preset_extension (RECGO_EXPORT_STREAM_COPY), ==, "mp4");
+    g_assert_cmpstr (recgo_export_preset_extension (RECGO_EXPORT_PRORES_MOV), ==, "mov");
+    g_assert_cmpstr (recgo_export_preset_extension (RECGO_EXPORT_ARCHIVAL_FFV1), ==, "mkv");
+    g_assert_cmpstr (recgo_export_preset_extension (RECGO_EXPORT_GIF_WEBP), ==, "webp");
+    g_assert_cmpstr (recgo_export_preset_extension (RECGO_EXPORT_AUDIO_ONLY), ==, "m4a");
+
+    /* 1. Single-segment stream copy */
+    RecGoEditSegment seg1 = { 1500, 8500 };
+    RecGoFfmpegExportOptions opts = { RECGO_EXPORT_STREAM_COPY, FALSE, FALSE };
+    GError *err = NULL;
+    GPtrArray *argv = recgo_ffmpeg_build_argv ("/tmp/in.mp4", "/tmp/out.mp4", &seg1, 1, &opts, &err);
+    g_assert_no_error (err);
+    g_assert_nonnull (argv);
+    g_assert_true (argv_contains (argv, "copy"));
+    g_assert_false (argv_contains (argv, "loudnorm"));
+    g_ptr_array_unref (argv);
+
+    /* 2. Multi-segment EDL + ProRes + Normalize + Denoise */
+    RecGoEditSegment multi[2] = { { 0, 4000 }, { 7000, 12500 } };
+    opts.preset = RECGO_EXPORT_PRORES_MOV;
+    opts.normalize_audio = TRUE;
+    opts.reduce_noise = TRUE;
+    argv = recgo_ffmpeg_build_argv ("/tmp/in.mp4", "/tmp/out.mov", multi, 2, &opts, &err);
+    g_assert_no_error (err);
+    g_assert_nonnull (argv);
+    g_assert_true (argv_contains (argv, "concat=n=2:v=1:a=1"));
+    g_assert_true (argv_contains (argv, "highpass=f=80,afftdn=nf=-25"));
+    g_assert_true (argv_contains (argv, "loudnorm=I=-16"));
+    g_assert_true (argv_contains (argv, "prores_ks"));
+    g_ptr_array_unref (argv);
+
+    /* 3. Archival FFV1 */
+    opts.preset = RECGO_EXPORT_ARCHIVAL_FFV1;
+    opts.normalize_audio = FALSE;
+    opts.reduce_noise = FALSE;
+    argv = recgo_ffmpeg_build_argv ("/tmp/in.mp4", "/tmp/out.mkv", &seg1, 1, &opts, &err);
+    g_assert_no_error (err);
+    g_assert_true (argv_contains (argv, "ffv1"));
+    g_ptr_array_unref (argv);
+
+    /* 4. Reject invalid segment (end <= start) */
+    RecGoEditSegment bad = { 5000, 5000 };
+    argv = recgo_ffmpeg_build_argv ("/tmp/in.mp4", "/tmp/out.mp4", &bad, 1, &opts, &err);
+    g_assert_null (argv);
+    g_assert_nonnull (err);
+    g_clear_error (&err);
+}
+
 int
 main (int argc, char **argv)
 {
@@ -393,6 +459,7 @@ main (int argc, char **argv)
     g_test_add_func ("/recgo/video_fx_performance_budget", test_video_fx_performance_budget);
     g_test_add_func ("/recgo/compositor_mask_integration", test_compositor_mask_integration);
     g_test_add_func ("/recgo/editor_lifecycle_and_validation", test_editor_lifecycle_and_validation);
+    g_test_add_func ("/recgo/ffmpeg_argv_and_presets", test_ffmpeg_argv_and_presets);
 
     return g_test_run ();
 }

@@ -1,0 +1,69 @@
+name: rec-go
+base: core26
+adopt-info: recgo
+grade: stable
+confinement: strict
+icon: data/icons/io.github.Antux912012.RecGo_512x512.png
+
+platforms:
+  amd64:
+
+contact: https://github.com/Antux912012/RecGo/issues
+issues: https://github.com/Antux912012/RecGo/issues
+source-code: https://github.com/Antux912012/RecGo
+website: https://github.com/Antux912012/RecGo
+
+apps:
+  rec-go:
+    command: usr/bin/recgo
+    common-id: io.github.Antux912012.RecGo
+    extensions: [gnome]
+    plugs:
+      - audio-record
+      - audio-playback
+      - camera
+      - home
+      - hardware-observe
+
+parts:
+  recgo:
+    plugin: meson
+    source: .
+    parse-info:
+      - usr/share/metainfo/io.github.Antux912012.RecGo.metainfo.xml
+    meson-parameters:
+      - --prefix=/usr
+      - --buildtype=release
+    build-packages:
+      - desktop-file-utils
+      - gcc
+      - meson
+      - ninja-build
+      - valac
+      - pkg-config
+      - libgtk-4-dev
+      - libadwaita-1-dev
+      - libglib2.0-dev
+      - libgstreamer1.0-dev
+      - libgstreamer-plugins-base1.0-dev
+      - libgstreamer-plugins-bad1.0-dev
+      - libpipewire-0.3-dev
+      - libdrm-dev
+      - libegl-dev
+      - libgl-dev
+    stage-packages:
+      - ffmpeg
+      - gstreamer1.0-plugins-base
+      - gstreamer1.0-plugins-good
+      - gstreamer1.0-plugins-bad
+      - gstreamer1.0-plugins-ugly
+      - gstreamer1.0-libav
+      - gstreamer1.0-pipewire
+      - gstreamer1.0-vaapi
+      - libgstreamer1.0-0
+      - libgstreamer-plugins-base1.0-0
+      - libgstreamer-gl1.0-0
+    override-build: |
+      craftctl default
+      # Ensure desktop file icon matches snapcraft app icon
+      sed -i 's|^Icon=.*|Icon=${SNAP}/meta/gui/icon.png|' "${CRAFT_PART_INSTALL}/usr/share/applications/io.github.Antux912012.RecGo.desktop" || true

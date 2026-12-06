@@ -10,6 +10,7 @@ struct _RecGoEditor {
     guint progress_id;
     guint64 total_duration_ns;
     gboolean exporting;
+    GCancellable *cancellable;
 };
 
 G_DEFINE_FINAL_TYPE (RecGoEditor, recgo_editor, G_TYPE_OBJECT)
@@ -37,6 +38,7 @@ cleanup_pipeline (RecGoEditor *self)
         gst_element_set_state (self->pipeline, GST_STATE_NULL);
         g_clear_object (&self->pipeline);
     }
+    g_clear_object (&self->cancellable);
     self->exporting = FALSE;
 }
 
@@ -44,7 +46,16 @@ static gboolean
 on_progress_tick (gpointer user_data)
 {
     RecGoEditor *self = RECGO_EDITOR (user_data);
-    if (!self->pipeline || !self->exporting)
+    if (!self->exporting)
+        return G_SOURCE_REMOVE;
+
+    if (self->cancellable) {
+        /* FFmpeg subprocess does not report exact frame progress; emit subtle activity */
+        g_signal_emit (self, signals[SIGNAL_PROGRESS], 0, 0.5);
+        return G_SOURCE_CONTINUE;
+    }
+
+    if (!self->pipeline)
         return G_SOURCE_REMOVE;
 
     gint64 pos = 0;
@@ -87,6 +98,28 @@ on_bus_message (GstBus *bus, GstMessage *msg, gpointer user_data)
     return TRUE;
 }
 
+static void
+on_ffmpeg_done (GObject *source, GAsyncResult *res, gpointer user_data)
+{
+    (void) source;
+    RecGoEditor *self = RECGO_EDITOR (user_data);
+    GError *err = NULL;
+    gboolean ok = recgo_ffmpeg_export_finish (res, &err);
+    gboolean was_cancelled = (self->cancellable && g_cancellable_is_cancelled (self->cancellable));
+
+    cleanup_pipeline (self);
+
+    if (ok) {
+        g_signal_emit (self, signals[SIGNAL_PROGRESS], 0, 1.0);
+        g_signal_emit (self, signals[SIGNAL_FINISHED], 0, TRUE, NULL);
+    } else if (!was_cancelled) {
+        g_signal_emit (self, signals[SIGNAL_FINISHED], 0, FALSE,
+                       err ? err->message : "FFmpeg export failed");
+    }
+    g_clear_error (&err);
+    g_object_unref (self);
+}
+
 static gboolean
 validate_path (const gchar *path)
 {
@@ -100,14 +133,17 @@ validate_path (const gchar *path)
 }
 
 gboolean
-recgo_editor_export_async (RecGoEditor *self,
-                           const gchar *input_path,
-                           const gchar *output_path,
-                           const RecGoEditSegment *segments,
-                           guint n_segments,
-                           RecGoVideoCodec codec,
-                           RecGoContainerFormat container,
-                           GError **error)
+recgo_editor_export_with_preset_async (RecGoEditor *self,
+                                       const gchar *input_path,
+                                       const gchar *output_path,
+                                       const RecGoEditSegment *segments,
+                                       guint n_segments,
+                                       RecGoExportPreset preset,
+                                       gboolean normalize_audio,
+                                       gboolean reduce_noise,
+                                       RecGoVideoCodec fallback_codec,
+                                       RecGoContainerFormat fallback_container,
+                                       GError **error)
 {
     g_return_val_if_fail (RECGO_IS_EDITOR (self), FALSE);
 
@@ -124,21 +160,47 @@ recgo_editor_export_async (RecGoEditor *self,
                      "Output path must differ from source file");
         return FALSE;
     }
+    if (!segments || n_segments == 0) {
+        g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+                     "At least one edit segment is required");
+        return FALSE;
+    }
 
+    if (recgo_ffmpeg_available ()) {
+        RecGoFfmpegExportOptions opts = {
+            .preset = preset,
+            .normalize_audio = normalize_audio,
+            .reduce_noise = reduce_noise
+        };
+        /* Validate argv synchronously so errors return immediately */
+        GPtrArray *check = recgo_ffmpeg_build_argv (input_path, output_path, segments, n_segments, &opts, error);
+        if (!check)
+            return FALSE;
+        g_ptr_array_unref (check);
+
+        self->exporting = TRUE;
+        self->cancellable = g_cancellable_new ();
+        self->progress_id = g_timeout_add (250, on_progress_tick, self);
+        recgo_ffmpeg_export_async (input_path, output_path, segments, n_segments, &opts,
+                                   self->cancellable, on_ffmpeg_done, g_object_ref (self));
+        return TRUE;
+    }
+
+    /* Fallback to GStreamer pipeline when ffmpeg is not installed */
     gchar *enc_name = NULL;
     gboolean is_hw = FALSE;
     gchar *backend = NULL;
-    recgo_detect_encoder (codec, &enc_name, &is_hw, &backend);
+    recgo_detect_encoder (fallback_codec, &enc_name, &is_hw, &backend);
     g_free (backend);
 
-    const gchar *muxer = recgo_get_muxer_for_container (container);
-    const gchar *audio_enc = (container == RECGO_CONTAINER_MP4 && recgo_has_gst_element ("avenc_aac"))
+    const gchar *muxer = recgo_get_muxer_for_container (fallback_container);
+    const gchar *audio_enc = (fallback_container == RECGO_CONTAINER_MP4 && recgo_has_gst_element ("avenc_aac"))
         ? "avenc_aac"
         : "opusenc";
     const gchar *parse_part = "";
-    if (codec == RECGO_CODEC_H264) parse_part = "! h264parse ";
-    else if (codec == RECGO_CODEC_H265) parse_part = "! h265parse ";
-    else if (codec == RECGO_CODEC_AV1) parse_part = "! av1parse ";
+    if (fallback_codec == RECGO_CODEC_H264) parse_part = "! h264parse ";
+    else if (fallback_codec == RECGO_CODEC_H265) parse_part = "! h265parse ";
+    else if (fallback_codec == RECGO_CODEC_AV1) parse_part = "! av1parse ";
 
     gchar *uri = g_filename_to_uri (input_path, NULL, error);
     if (!uri) {
@@ -146,7 +208,6 @@ recgo_editor_export_async (RecGoEditor *self,
         return FALSE;
     }
 
-    /* Build a clean transcode/trim pipeline; seek to [start, end] before PLAYING */
     gchar *desc = g_strdup_printf (
         "uridecodebin uri=\"%s\" name=dec "
         "%s name=mux ! filesink location=\"%s\" "
@@ -167,8 +228,8 @@ recgo_editor_export_async (RecGoEditor *self,
     self->pipeline = el;
     self->exporting = TRUE;
 
-    guint64 start_ms = (segments && n_segments > 0) ? segments[0].start_ms : 0;
-    guint64 end_ms = (segments && n_segments > 0) ? segments[n_segments - 1].end_ms : 0;
+    guint64 start_ms = segments[0].start_ms;
+    guint64 end_ms = segments[n_segments - 1].end_ms;
     self->total_duration_ns = (end_ms > start_ms) ? (end_ms - start_ms) * GST_MSECOND : 0;
 
     GstBus *bus = gst_pipeline_get_bus (GST_PIPELINE (el));
@@ -202,12 +263,38 @@ recgo_editor_export_async (RecGoEditor *self,
     return TRUE;
 }
 
+gboolean
+recgo_editor_export_async (RecGoEditor *self,
+                           const gchar *input_path,
+                           const gchar *output_path,
+                           const RecGoEditSegment *segments,
+                           guint n_segments,
+                           RecGoVideoCodec codec,
+                           RecGoContainerFormat container,
+                           GError **error)
+{
+    return recgo_editor_export_with_preset_async (self,
+                                                  input_path,
+                                                  output_path,
+                                                  segments,
+                                                  n_segments,
+                                                  RECGO_EXPORT_H264_MP4,
+                                                  FALSE,
+                                                  FALSE,
+                                                  codec,
+                                                  container,
+                                                  error);
+}
+
 void
 recgo_editor_cancel (RecGoEditor *self)
 {
     g_return_if_fail (RECGO_IS_EDITOR (self));
     if (!self->exporting)
         return;
+    if (self->cancellable) {
+        g_cancellable_cancel (self->cancellable);
+    }
     cleanup_pipeline (self);
     g_signal_emit (self, signals[SIGNAL_FINISHED], 0, FALSE, "Export cancelled");
 }
@@ -215,7 +302,10 @@ recgo_editor_cancel (RecGoEditor *self)
 static void
 recgo_editor_dispose (GObject *object)
 {
-    cleanup_pipeline (RECGO_EDITOR (object));
+    RecGoEditor *self = RECGO_EDITOR (object);
+    if (self->cancellable)
+        g_cancellable_cancel (self->cancellable);
+    cleanup_pipeline (self);
     G_OBJECT_CLASS (recgo_editor_parent_class)->dispose (object);
 }
 

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <g fill="#2e3436">
+    <!-- Viewfinder corners -->
+    <path d="M 2 5 L 2 2 L 5 2 L 5 3.5 L 3.5 3.5 L 3.5 5 Z"/>
+    <path d="M 11 2 L 14 2 L 14 5 L 12.5 5 L 12.5 3.5 L 11 3.5 Z"/>
+    <path d="M 2 11 L 3.5 11 L 3.5 12.5 L 5 12.5 L 5 14 L 2 14 Z"/>
+    <path d="M 12.5 11 L 14 11 L 14 14 L 11 14 L 11 12.5 L 12.5 12.5 Z"/>
+    <!-- Lens outer ring -->
+    <path d="M 8 3.5 A 4.5 4.5 0 1 0 8 12.5 A 4.5 4.5 0 1 0 8 3.5 Z M 8 5 A 3 3 0 1 1 8 11 A 3 3 0 1 1 8 5 Z"/>
+    <!-- Center record dot -->
+    <circle cx="8" cy="8" r="2.1"/>
+  </g>
+</svg>

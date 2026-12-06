@@ -42,6 +42,7 @@ typedef struct {
     GPtrArray *cameras;        /* element type: RecGoDeviceInfo* (nullable/empty) */
     GPtrArray *microphones;    /* element type: RecGoDeviceInfo* (nullable/empty) */
     gboolean mic_enabled;
+    gboolean separate_audio_tracks;
 
     RecGoLayoutPreset layout;
     RecGoWebcamShape shape;
