@@ -52,6 +52,7 @@ vala_sources = files(
   'src/main.vala',
   'src/application.vala',
   'src/safe-settings.vala',
+  'src/welcome-tour.vala',
   'src/window.vala',
   'src/preview-widget.vala',
   'src/preferences-dialog.vala',

@@ -171,6 +171,7 @@ namespace RecGo.Gst {
         public uint target_fps;
         public PerformanceMode performance_mode;
         public unowned string output_path;
+        public unowned string? rtmp_url;
     }
 
     [CCode (cname = "RecGoRecorder", cheader_filename = "recgo-recorder.h")]

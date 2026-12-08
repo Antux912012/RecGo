@@ -26,6 +26,7 @@ typedef struct {
     guint target_fps;
     RecGoPerformanceMode performance_mode;
     gchar *output_path;
+    gchar *rtmp_url;
 } SavedRecordConfig;
 
 struct _RecGoRecorder {
@@ -142,6 +143,21 @@ saved_config_clear (SavedRecordConfig *sc)
     g_clear_pointer (&sc->cameras, g_ptr_array_unref);
     g_clear_pointer (&sc->microphones, g_ptr_array_unref);
     g_clear_pointer (&sc->output_path, g_free);
+    g_clear_pointer (&sc->rtmp_url, g_free);
+}
+
+static gboolean
+validate_rtmp_url (const gchar *url)
+{
+    if (!url || !*url)
+        return FALSE;
+    if (!g_str_has_prefix (url, "rtmp://") && !g_str_has_prefix (url, "rtmps://"))
+        return FALSE;
+    for (const gchar *p = url; *p; p++) {
+        if (g_ascii_iscntrl (*p) || g_ascii_isspace (*p) || *p == '"')
+            return FALSE;
+    }
+    return TRUE;
 }
 
 static gboolean
@@ -610,9 +626,21 @@ build_pipeline_attempt (RecGoRecorder *self,
         g_clear_object (&self->pipeline);
     }
 
-    const gchar *muxer_spec = (cfg->container == RECGO_CONTAINER_MP4)
-        ? "mp4mux fragment-duration=1000"
-        : recgo_get_muxer_for_container (cfg->container);
+    gboolean is_live = (cfg->rtmp_url != NULL && *cfg->rtmp_url != '\0');
+    const gchar *muxer_spec = is_live
+        ? "flvmux streamable=true"
+        : ((cfg->container == RECGO_CONTAINER_MP4)
+            ? "mp4mux fragment-duration=1000"
+            : recgo_get_muxer_for_container (cfg->container));
+    gchar *sink_tail = NULL;
+    if (is_live) {
+        const gchar *rtmp_sink = recgo_has_gst_element ("rtmp2sink") ? "rtmp2sink" : "rtmpsink";
+        sink_tail = g_strdup_printf ("%s name=mux ! %s location=\"%s\"",
+                                     muxer_spec, rtmp_sink, cfg->rtmp_url);
+    } else {
+        sink_tail = g_strdup_printf ("%s name=mux ! filesink location=\"%s\"",
+                                     muxer_spec, cfg->output_path);
+    }
 
     GString *pre_encode = g_string_new ("");
     GString *enc_opts = g_string_new ("");
@@ -686,9 +714,9 @@ build_pipeline_attempt (RecGoRecorder *self,
         g_string_append_printf (pipeline_str,
             "videoconvert n-threads=%u ! videoscale method=1 n-threads=%u ! "
             "video/x-raw,format=RGBA,width=%u,height=%u ! identity name=camfx_0 ! tee name=t "
-            "t. ! queue max-size-buffers=8 ! %s ! %s %s %s ! queue ! %s name=mux ! filesink location=\"%s\"",
+            "t. ! queue max-size-buffers=8 ! %s ! %s %s %s ! queue ! %s",
             threads, threads, cam_out_w, cam_out_h,
-            pre_encode->str, enc_name, enc_opts->str, post_encode, muxer_spec, cfg->output_path);
+            pre_encode->str, enc_name, enc_opts->str, post_encode, sink_tail);
         append_preview_branch (pipeline_str, cfg);
         g_free (src);
     } else if (has_screen && n_screens == 1 && (cfg->layout == RECGO_LAYOUT_SCREEN_ONLY || n_cams == 0)) {
@@ -702,9 +730,9 @@ build_pipeline_attempt (RecGoRecorder *self,
         g_string_append_printf (pipeline_str,
             "videoconvert n-threads=%u ! videoscale method=1 add-borders=true n-threads=%u ! "
             "video/x-raw,width=%u,height=%u,pixel-aspect-ratio=1/1 ! tee name=t "
-            "t. ! queue max-size-buffers=8 ! %s ! %s %s %s ! queue ! %s name=mux ! filesink location=\"%s\"",
+            "t. ! queue max-size-buffers=8 ! %s ! %s %s %s ! queue ! %s",
             threads, threads, screen_w, screen_h,
-            pre_encode->str, enc_name, enc_opts->str, post_encode, muxer_spec, cfg->output_path);
+            pre_encode->str, enc_name, enc_opts->str, post_encode, sink_tail);
         append_preview_branch (pipeline_str, cfg);
     } else {
         /* Multi-input compositing (Multi-Screen, DesktopPiP, SideBySide, or Multi-Cam CameraOnly) */
@@ -770,8 +798,8 @@ build_pipeline_attempt (RecGoRecorder *self,
 
         g_string_append_printf (pipeline_str,
             "! %s ! tee name=t "
-            "t. ! queue max-size-buffers=8 ! %s ! %s %s %s ! queue ! %s name=mux ! filesink location=\"%s\"",
-            post_mixer, pre_encode->str, enc_name, enc_opts->str, post_encode, muxer_spec, cfg->output_path);
+            "t. ! queue max-size-buffers=8 ! %s ! %s %s %s ! queue ! %s",
+            post_mixer, pre_encode->str, enc_name, enc_opts->str, post_encode, sink_tail);
         append_preview_branch (pipeline_str, cfg);
 
         for (guint i = 0; i < n_screens; i++) {
@@ -836,6 +864,7 @@ build_pipeline_attempt (RecGoRecorder *self,
 
     g_string_free (pre_encode, TRUE);
     g_string_free (enc_opts, TRUE);
+    g_free (sink_tail);
 
     GError *parse_err = NULL;
     GstElement *el = gst_parse_launch (pipeline_str->str, &parse_err);
@@ -933,7 +962,13 @@ recgo_recorder_new (const RecGoRecordConfig *cfg, GError **error)
 {
     g_return_val_if_fail (cfg != NULL, NULL);
 
-    if (!validate_output_path (cfg->output_path)) {
+    gboolean has_rtmp = (cfg->rtmp_url && *cfg->rtmp_url);
+    if (has_rtmp && !validate_rtmp_url (cfg->rtmp_url)) {
+        g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+                     "Invalid RTMP stream URL (must start with rtmp:// or rtmps://)");
+        return NULL;
+    }
+    if (!has_rtmp && !validate_output_path (cfg->output_path)) {
         g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
                      "Invalid output file path");
         return NULL;
@@ -970,24 +1005,25 @@ recgo_recorder_new (const RecGoRecordConfig *cfg, GError **error)
     self->cfg.cameras = clone_device_array (cfg->cameras);
     self->cfg.microphones = clone_device_array (cfg->microphones);
     self->cfg.mic_enabled = cfg->mic_enabled;
-    self->cfg.separate_audio_tracks = cfg->separate_audio_tracks;
+    self->cfg.separate_audio_tracks = has_rtmp ? FALSE : cfg->separate_audio_tracks;
     self->cfg.layout = cfg->layout;
     self->cfg.shape = cfg->shape;
     self->cfg.overlay_x = cfg->overlay_x;
     self->cfg.overlay_y = cfg->overlay_y;
     self->cfg.overlay_scale = cfg->overlay_scale;
     self->cfg.image_config = cfg->image_config;
-    self->cfg.codec = cfg->codec;
+    self->cfg.codec = has_rtmp ? RECGO_CODEC_H264 : cfg->codec;
     self->cfg.container = cfg->container;
     self->cfg.prefer_gpu_compositing = cfg->prefer_gpu_compositing;
     self->cfg.target_fps = cfg->target_fps;
     self->cfg.performance_mode = cfg->performance_mode;
-    self->cfg.output_path = g_strdup (cfg->output_path);
+    self->cfg.output_path = cfg->output_path ? g_strdup (cfg->output_path) : NULL;
+    self->cfg.rtmp_url = has_rtmp ? g_strdup (cfg->rtmp_url) : NULL;
 
     gchar *enc_name = NULL;
     gboolean is_hw = FALSE;
     gchar *backend_label = NULL;
-    recgo_detect_encoder (cfg->codec, &enc_name, &is_hw, &backend_label);
+    recgo_detect_encoder (self->cfg.codec, &enc_name, &is_hw, &backend_label);
 
     gboolean use_gl = cfg->prefer_gpu_compositing
                    && (cfg->performance_mode != RECGO_PERF_LOW_POWER)

@@ -58,6 +58,7 @@ typedef struct {
     guint target_fps;
     RecGoPerformanceMode performance_mode;
     const gchar *output_path;
+    const gchar *rtmp_url;
 } RecGoRecordConfig;
 
 #define RECGO_TYPE_RECORDER (recgo_recorder_get_type ())

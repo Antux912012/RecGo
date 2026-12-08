@@ -81,6 +81,12 @@ namespace RecGo {
         private bool is_replay_buffer_save = false;
         private GLib.Cancellable? replay_cancellable = null;
         private string gpu_summary = "Software CPU";
+        private Gtk.Switch live_stream_switch;
+        private Gtk.DropDown live_platform_dropdown;
+        private Gtk.Entry live_server_entry;
+        private Gtk.PasswordEntry live_key_entry;
+        private bool is_live_streaming_session = false;
+        private bool guard_live_ui = false;
 
         public signal void control_state_changed ();
 
@@ -130,6 +136,13 @@ namespace RecGo {
             });
 
             maybe_run_screenshot_mode ();
+            string? shot_dir = GLib.Environment.get_variable ("RECGO_SCREENSHOT_DIR");
+            if ((shot_dir == null || shot_dir == "") && settings.get_boolean ("show-welcome-tour", true)) {
+                GLib.Idle.add (() => {
+                    activate_action ("win.tour", null);
+                    return GLib.Source.REMOVE;
+                });
+            }
         }
 
         private string compute_camera_signature () {
@@ -311,6 +324,7 @@ namespace RecGo {
             countdown_dropdown.set_tooltip_text ("Countdown timer before recording");
 
             var app_menu = new GLib.Menu ();
+            app_menu.append ("Welcome & Setup Tour", "win.tour");
             app_menu.append ("Preferences & Encoders", "win.preferences");
             app_menu.append ("About RecGo", "win.about");
             var menu_btn = new Gtk.MenuButton ();
@@ -354,6 +368,12 @@ namespace RecGo {
             fx_btn.set_tooltip_text ("Webcam Image Enhancements (Brightness, Contrast, Mirror, Low-Light, Zoom)");
             fx_btn.set_popover (build_webcam_fx_popover ());
             header.pack_end (fx_btn);
+
+            var live_btn = new Gtk.MenuButton ();
+            live_btn.set_icon_name ("network-transmit-symbolic");
+            live_btn.set_tooltip_text ("Live Streaming (YouTube Live, Twitch.tv, Custom RTMP)");
+            live_btn.set_popover (build_go_live_popover ());
+            header.pack_end (live_btn);
 
             cam_toggle = new Gtk.ToggleButton ();
             cam_toggle.set_icon_name ("camera-web-symbolic");
@@ -648,6 +668,17 @@ namespace RecGo {
         }
 
         private void register_window_actions () {
+            var tour_action = new GLib.SimpleAction ("tour", null);
+            tour_action.activate.connect (() => {
+                var tour = new WelcomeTourDialog (settings, supported_codecs);
+                tour.preferences_applied.connect (() => {
+                    selected_codec_idx = find_saved_codec_index ();
+                    load_settings_into_ui ();
+                });
+                tour.present (this);
+            });
+            add_action (tour_action);
+
             var pref_action = new GLib.SimpleAction ("preferences", null);
             pref_action.activate.connect (() => {
                 var dialog = new PreferencesDialog (settings, device_manager, selected_codec_idx);
@@ -736,6 +767,16 @@ namespace RecGo {
 
             mic_toggle.set_active (settings.get_boolean ("mic-enabled", true));
             sync_countdown_dropdown (settings.get_uint ("countdown-seconds", 3));
+
+            guard_live_ui = true;
+            uint plat = settings.get_uint ("live-platform", 0).clamp (0, 2);
+            live_platform_dropdown.set_selected (plat);
+            live_server_entry.set_text (settings.get_string ("live-server-url", "rtmp://a.rtmp.youtube.com/live2"));
+            live_server_entry.set_editable (plat == 2);
+            live_key_entry.set_text (settings.get_string ("live-stream-key", ""));
+            live_stream_switch.set_active (settings.get_boolean ("live-stream-enabled", false));
+            guard_live_ui = false;
+            reset_record_button_ui ();
         }
 
         private static Gst.WebcamShape shape_from_index (uint idx) {
@@ -1070,9 +1111,99 @@ namespace RecGo {
             return is_paused ? "paused" : "recording";
         }
 
+        private Gtk.Popover build_go_live_popover () {
+            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 10);
+            box.set_margin_top (12);
+            box.set_margin_bottom (12);
+            box.set_margin_start (12);
+            box.set_margin_end (12);
+            box.set_size_request (300, -1);
+
+            var title = new Gtk.Label ("Live Streaming (OBS-style RTMP)");
+            title.set_xalign (0.0f);
+            title.add_css_class ("heading");
+            box.append (title);
+
+            box.append (make_switch_row ("Go Live Mode", out live_stream_switch));
+
+            string[] platforms = { "YouTube Live", "Twitch.tv", "Custom RTMP(S)" };
+            live_platform_dropdown = new Gtk.DropDown.from_strings (platforms);
+            box.append (live_platform_dropdown);
+
+            var srv_lbl = new Gtk.Label ("Ingest Server URL");
+            srv_lbl.set_xalign (0.0f);
+            srv_lbl.add_css_class ("caption");
+            srv_lbl.add_css_class ("dim-label");
+            box.append (srv_lbl);
+
+            live_server_entry = new Gtk.Entry ();
+            live_server_entry.set_placeholder_text ("rtmp://...");
+            box.append (live_server_entry);
+
+            var key_lbl = new Gtk.Label ("Stream Key");
+            key_lbl.set_xalign (0.0f);
+            key_lbl.add_css_class ("caption");
+            key_lbl.add_css_class ("dim-label");
+            box.append (key_lbl);
+
+            live_key_entry = new Gtk.PasswordEntry ();
+            live_key_entry.set_show_peek_icon (true);
+            live_key_entry.set_property ("placeholder-text", "Paste stream key...");
+            box.append (live_key_entry);
+
+            var hint = new Gtk.Label ("Streams H.264 + AAC via FLV/RTMP(S) when Go Live Mode is active.");
+            hint.set_xalign (0.0f);
+            hint.set_wrap (true);
+            hint.add_css_class ("caption");
+            hint.add_css_class ("dim-label");
+            box.append (hint);
+
+            live_platform_dropdown.notify["selected"].connect (() => {
+                if (guard_live_ui) return;
+                uint sel = live_platform_dropdown.get_selected ();
+                settings.set_uint ("live-platform", sel);
+                if (sel == 0) {
+                    live_server_entry.set_text ("rtmp://a.rtmp.youtube.com/live2");
+                    live_server_entry.set_editable (false);
+                } else if (sel == 1) {
+                    live_server_entry.set_text ("rtmps://live.twitch.tv/app");
+                    live_server_entry.set_editable (false);
+                } else {
+                    live_server_entry.set_editable (true);
+                }
+                settings.set_string ("live-server-url", live_server_entry.get_text ());
+            });
+
+            live_server_entry.changed.connect (() => {
+                if (!guard_live_ui) {
+                    settings.set_string ("live-server-url", live_server_entry.get_text ());
+                }
+            });
+
+            live_key_entry.changed.connect (() => {
+                if (!guard_live_ui) {
+                    settings.set_string ("live-stream-key", live_key_entry.get_text ());
+                }
+            });
+
+            live_stream_switch.notify["active"].connect (() => {
+                if (guard_live_ui) return;
+                settings.set_boolean ("live-stream-enabled", live_stream_switch.get_active ());
+                reset_record_button_ui ();
+            });
+
+            var pop = new Gtk.Popover ();
+            pop.set_child (box);
+            return pop;
+        }
+
         private void reset_record_button_ui () {
-            rec_icon.set_from_icon_name ("media-record-symbolic");
-            rec_label.set_text ("Record");
+            bool go_live = (live_stream_switch != null && live_stream_switch.get_active ());
+            rec_icon.set_from_icon_name (go_live ? "network-transmit-symbolic" : "media-record-symbolic");
+            rec_label.set_text (go_live ? "Go Live" : "Record");
+            btn_record.set_tooltip_text (go_live
+                ? "Start Live Stream (Ctrl+Alt+Shift+R)"
+                : "Start Recording (Ctrl+Alt+Shift+R)");
             btn_record.remove_css_class ("camera-cancel-btn");
             btn_record.add_css_class ("camera-record-btn");
         }
@@ -1131,6 +1262,19 @@ namespace RecGo {
         }
 
         private async void launch_recording () {
+            bool go_live = (live_stream_switch != null && live_stream_switch.get_active ());
+            string? rtmp_url = null;
+            if (go_live) {
+                string srv = live_server_entry.get_text ().strip ();
+                string key = live_key_entry.get_text ().strip ();
+                if (srv == "" || key == "") {
+                    toast_overlay.add_toast (new Adw.Toast ("Enter your Stream Key in the Go Live menu first"));
+                    status_label.set_text ("Stream Key required for Go Live");
+                    return;
+                }
+                rtmp_url = srv.has_suffix ("/") ? (srv + key) : (srv + "/" + key);
+            }
+
             var layout = (Gst.LayoutPreset) layout_dropdown.get_selected ();
             var shape = shape_from_index (shape_dropdown.get_selected ());
 
@@ -1202,7 +1346,9 @@ namespace RecGo {
             cfg.prefer_gpu_compositing = settings.get_boolean ("gpu-compositing", true);
             cfg.target_fps = settings.get_uint ("target-fps", 30);
             cfg.performance_mode = perf_mode_from_string (settings.get_string ("performance-mode", "balanced"));
-            cfg.output_path = out_path;
+            cfg.output_path = go_live ? "" : out_path;
+            cfg.rtmp_url = rtmp_url;
+            is_live_streaming_session = go_live;
 
             try {
                 recorder = new Gst.Recorder (cfg);
@@ -1233,7 +1379,7 @@ namespace RecGo {
                 is_paused = false;
                 elapsed_seconds = 0;
                 recording_markers.remove_range (0, recording_markers.length);
-                osd_text.set_text ("REC  00:00:00");
+                osd_text.set_text (is_live_streaming_session ? "LIVE  00:00:00" : "REC  00:00:00");
                 osd_dot.set_css_classes ({ "camera-osd-dot", "recording" });
                 preview.set_recording_state (true, false);
                 btn_preview_screen.set_sensitive (false);
@@ -1241,15 +1387,20 @@ namespace RecGo {
                 btn_record.set_sensitive (false);
                 btn_record.set_visible (false);
                 btn_pause.set_active (false);
-                btn_pause.set_sensitive (true);
-                btn_pause.set_visible (true);
+                btn_pause.set_sensitive (!is_live_streaming_session);
+                btn_pause.set_visible (!is_live_streaming_session);
                 btn_stop.set_sensitive (true);
                 btn_stop.set_visible (true);
-                btn_mark.set_sensitive (true);
-                btn_mark.set_visible (true);
+                btn_mark.set_sensitive (!is_live_streaming_session);
+                btn_mark.set_visible (!is_live_streaming_session);
                 string enc_desc = recorder.get_encoder_description ();
-                status_label.set_text ("Recording [%s] -> %s".printf (enc_desc, out_path));
-                toast_overlay.add_toast (new Adw.Toast ("Recording with %s".printf (enc_desc)));
+                if (is_live_streaming_session) {
+                    status_label.set_text ("Streaming LIVE [%s]".printf (enc_desc));
+                    toast_overlay.add_toast (new Adw.Toast ("Live stream started (%s)".printf (enc_desc)));
+                } else {
+                    status_label.set_text ("Recording [%s] -> %s".printf (enc_desc, out_path));
+                    toast_overlay.add_toast (new Adw.Toast ("Recording with %s".printf (enc_desc)));
+                }
                 control_state_changed ();
             } catch (GLib.Error e) {
                 status_label.set_text ("Pipeline error: %s".printf (e.message));
@@ -1391,7 +1542,9 @@ namespace RecGo {
             string saved_path = (recorder != null) ? recorder.get_output_path () : last_saved_path;
             uint64 recorded_secs = elapsed_seconds;
             bool do_replay_extract = is_replay_buffer_save;
+            bool was_live = is_live_streaming_session;
             is_replay_buffer_save = false;
+            is_live_streaming_session = false;
 
             recorder = null;
             is_recording = false;
@@ -1408,6 +1561,7 @@ namespace RecGo {
             btn_stop.set_visible (false);
             btn_mark.set_sensitive (false);
             btn_mark.set_visible (false);
+            reset_record_button_ui ();
             btn_record.set_sensitive (true);
             btn_record.set_visible (true);
             btn_preview_screen.set_sensitive (true);
@@ -1430,6 +1584,13 @@ namespace RecGo {
             int64[] marker_arr = new int64[recording_markers.length];
             for (uint i = 0; i < recording_markers.length; i++) {
                 marker_arr[i] = recording_markers.get (i);
+            }
+
+            if (was_live) {
+                status_label.set_text ("Live stream ended");
+                toast_overlay.add_toast (new Adw.Toast ("Live stream ended"));
+                control_state_changed ();
+                return;
             }
 
             if (do_replay_extract && saved_path != "") {
@@ -1462,7 +1623,8 @@ namespace RecGo {
                     uint hrs = (uint) (elapsed_seconds / 3600);
                     uint mins = (uint) ((elapsed_seconds % 3600) / 60);
                     uint secs = (uint) (elapsed_seconds % 60);
-                    osd_text.set_text ("%s  %02u:%02u:%02u".printf (is_paused ? "PAUSE" : "REC", hrs, mins, secs));
+                    string prefix = is_paused ? "PAUSE" : (is_live_streaming_session ? "LIVE" : "REC");
+                    osd_text.set_text ("%s  %02u:%02u:%02u".printf (prefix, hrs, mins, secs));
                     osd_dot.set_css_classes ({ "camera-osd-dot", is_paused ? "paused" : "recording" });
                     control_state_changed ();
                 }
