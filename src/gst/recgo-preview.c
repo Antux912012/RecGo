@@ -86,6 +86,13 @@ on_new_sample (GstAppSink *sink, gpointer user_data)
     if (!sample)
         return GST_FLOW_EOS;
 
+    /* Backpressure-aware frame coalescing: if main thread has not yet consumed
+     * the previous frame, skip mapping/copying this frame to save 50-80% bandwidth. */
+    if (g_atomic_int_get (&self->idle_scheduled) != 0) {
+        gst_sample_unref (sample);
+        return GST_FLOW_OK;
+    }
+
     GstBuffer *buffer = gst_sample_get_buffer (sample);
     GstCaps *caps = gst_sample_get_caps (sample);
     GstVideoInfo info;

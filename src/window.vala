@@ -266,7 +266,7 @@ namespace RecGo {
             status_label = new Gtk.Label ("Ready to record");
             status_label.add_css_class ("dim-label");
             status_label.set_ellipsize (Pango.EllipsizeMode.END);
-            status_label.set_max_width_chars (36);
+            status_label.set_max_width_chars (24);
 
             // HeaderBar
             var header = new Adw.HeaderBar ();
@@ -386,7 +386,7 @@ namespace RecGo {
             rec_box.append (rec_label);
             btn_record.set_child (rec_box);
             btn_record.set_css_classes ({ "pill", "camera-record-btn" });
-            btn_record.set_tooltip_text ("Start Recording (Camera Shutter)");
+            btn_record.set_tooltip_text ("Start Recording (Ctrl+Alt+Shift+R)");
 
             btn_pause = new Gtk.ToggleButton ();
             var pause_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
@@ -397,8 +397,9 @@ namespace RecGo {
             pause_box.append (pause_label);
             btn_pause.set_child (pause_box);
             btn_pause.set_css_classes ({ "pill" });
-            btn_pause.set_tooltip_text ("Pause / Resume");
+            btn_pause.set_tooltip_text ("Pause / Resume (Ctrl+Alt+Shift+P)");
             btn_pause.set_sensitive (false);
+            btn_pause.set_visible (false);
 
             btn_stop = new Gtk.Button ();
             var stop_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
@@ -408,14 +409,16 @@ namespace RecGo {
             stop_box.append (stop_icon);
             stop_box.append (stop_label);
             btn_stop.set_child (stop_box);
-            btn_stop.set_css_classes ({ "pill" });
-            btn_stop.set_tooltip_text ("Stop &amp; Save Recording");
+            btn_stop.set_css_classes ({ "pill", "destructive-action" });
+            btn_stop.set_tooltip_text ("Stop & Save Recording (Ctrl+Alt+Shift+R)");
             btn_stop.set_sensitive (false);
+            btn_stop.set_visible (false);
 
             btn_mark = new Gtk.Button.with_label ("Mark (M)");
             btn_mark.set_css_classes ({ "pill" });
-            btn_mark.set_tooltip_text ("Add Live Chapter Marker during recording (M)");
+            btn_mark.set_tooltip_text ("Add Live Chapter Marker (M or Ctrl+Alt+Shift+M)");
             btn_mark.set_sensitive (false);
+            btn_mark.set_visible (false);
             btn_mark.clicked.connect (() => add_live_chapter_marker ());
 
             btn_replay = new Gtk.Button.with_label ("Save Last 30s");
@@ -1234,10 +1237,16 @@ namespace RecGo {
                 osd_dot.set_css_classes ({ "camera-osd-dot", "recording" });
                 preview.set_recording_state (true, false);
                 btn_preview_screen.set_sensitive (false);
+                btn_preview_screen.set_visible (false);
                 btn_record.set_sensitive (false);
+                btn_record.set_visible (false);
+                btn_pause.set_active (false);
                 btn_pause.set_sensitive (true);
+                btn_pause.set_visible (true);
                 btn_stop.set_sensitive (true);
+                btn_stop.set_visible (true);
                 btn_mark.set_sensitive (true);
+                btn_mark.set_visible (true);
                 string enc_desc = recorder.get_encoder_description ();
                 status_label.set_text ("Recording [%s] -> %s".printf (enc_desc, out_path));
                 toast_overlay.add_toast (new Adw.Toast ("Recording with %s".printf (enc_desc)));
@@ -1391,10 +1400,18 @@ namespace RecGo {
             osd_text.set_text ("STBY  00:00:00");
             osd_dot.set_css_classes ({ "camera-osd-dot", "standby" });
             preview.set_recording_state (false, false);
+            mic_level_bar.set_value (0.0);
             btn_pause.set_active (false);
+            btn_pause.set_sensitive (false);
+            btn_pause.set_visible (false);
+            btn_stop.set_sensitive (false);
+            btn_stop.set_visible (false);
             btn_mark.set_sensitive (false);
+            btn_mark.set_visible (false);
             btn_record.set_sensitive (true);
+            btn_record.set_visible (true);
             btn_preview_screen.set_sensitive (true);
+            btn_preview_screen.set_visible (true);
 
             if (close_after_stop) {
                 close_after_stop = false;
