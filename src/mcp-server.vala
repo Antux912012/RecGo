@@ -356,19 +356,26 @@ namespace RecGo {
             string probe_json = tool_probe_media (path);
             var p = new Json.Parser ();
             p.load_from_data (probe_json, -1);
-            var prob_obj = p.get_root ().get_object ();
-            if (prob_obj.has_member ("format")) {
-                var fmt = prob_obj.get_object_member ("format");
-                if (fmt.has_member ("duration")) {
-                    total_dur_s = double.parse (fmt.get_string_member ("duration"));
+            if (p.get_root () != null && p.get_root ().get_node_type () == Json.NodeType.OBJECT) {
+                var prob_obj = p.get_root ().get_object ();
+                if (prob_obj.has_member ("format") && prob_obj.get_member ("format").get_node_type () == Json.NodeType.OBJECT) {
+                    var fmt = prob_obj.get_object_member ("format");
+                    if (fmt.has_member ("duration") && fmt.get_member ("duration").get_node_type () == Json.NodeType.VALUE) {
+                        total_dur_s = double.parse (fmt.get_string_member ("duration"));
+                    }
                 }
             }
 
-            string af = "silencedetect=noise=%.1fdB:d=%.2f".printf (noise_db, min_dur);
+            string af = "silencedetect=noise=%sdB:d=%s".printf (
+                noise_db.to_string (),
+                min_dur.to_string ());
             string[] argv = { ffmpeg, "-hide_banner", "-i", path, "-af", af, "-f", "null", "-", null };
             var sub = new GLib.Subprocess.newv (argv, GLib.SubprocessFlags.STDERR_PIPE);
             string out_s, err_s;
             sub.communicate_utf8 (null, null, out out_s, out err_s);
+            if (!sub.get_successful ()) {
+                throw new GLib.IOError.FAILED ("ffmpeg silencedetect failed: %s", err_s.strip ());
+            }
 
             var silences = new Json.Array ();
             var keep_segs = new Json.Array ();
@@ -442,7 +449,13 @@ namespace RecGo {
 
             var segs = new Gst.EditSegment[seg_arr.get_length ()];
             for (uint i = 0; i < seg_arr.get_length (); i++) {
+                if (seg_arr.get_element (i).get_node_type () != Json.NodeType.OBJECT) {
+                    throw new GLib.IOError.INVALID_ARGUMENT ("Each segment must be an object");
+                }
                 var so = seg_arr.get_object_element (i);
+                if (!so.has_member ("start_ms") || !so.has_member ("end_ms")) {
+                    throw new GLib.IOError.INVALID_ARGUMENT ("Segment missing start_ms or end_ms");
+                }
                 segs[i] = {
                     (uint64) so.get_int_member ("start_ms"),
                     (uint64) so.get_int_member ("end_ms")
@@ -477,16 +490,19 @@ namespace RecGo {
 
         private static string tool_extract_frame (Json.Object args) throws GLib.Error {
             string input_path = require_string (args, "input_path");
+            if (!GLib.FileUtils.test (input_path, GLib.FileTest.IS_REGULAR)) {
+                throw new GLib.IOError.NOT_FOUND ("Input file does not exist: %s", input_path);
+            }
             int64 ts_ms = args.has_member ("timestamp_ms") ? args.get_int_member ("timestamp_ms") : 0;
             string out_path = (args.has_member ("output_path") && args.get_string_member ("output_path").strip () != "")
                 ? args.get_string_member ("output_path")
-                : GLib.Path.build_filename ("/tmp", "recgo-frame-%lld.png".printf (ts_ms));
+                : GLib.Path.build_filename (GLib.Environment.get_user_cache_dir (), "recgo-frame-%lld.png".printf (ts_ms));
 
             string? ffmpeg = GLib.Environment.find_program_in_path ("ffmpeg");
             if (ffmpeg == null) {
                 throw new GLib.IOError.NOT_FOUND ("ffmpeg is not installed in PATH");
             }
-            string ss = "%.3f".printf ((double) int64.max (0, ts_ms) / 1000.0);
+            string ss = ((double) int64.max (0, ts_ms) / 1000.0).to_string ();
             string[] argv = { ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-ss", ss, "-i", input_path, "-frames:v", "1", out_path, null };
             var sub = new GLib.Subprocess.newv (argv, GLib.SubprocessFlags.STDERR_PIPE);
             string out_s, err_s;
@@ -515,10 +531,18 @@ namespace RecGo {
                 throw new GLib.IOError.NOT_FOUND ("ffmpeg is not installed in PATH");
             }
 
-            string list_path = GLib.Path.build_filename ("/tmp", "recgo-concat-%d.txt".printf ((int) Posix.getpid ()));
+            string list_path;
+            int tmp_fd = GLib.FileUtils.open_tmp ("recgo-concat-XXXXXX.txt", out list_path);
+            if (tmp_fd >= 0) {
+                Posix.close (tmp_fd);
+            }
             var sb = new GLib.StringBuilder ();
             for (uint i = 0; i < arr.get_length (); i++) {
                 string p = arr.get_string_element (i);
+                if (p.contains ("\n") || p.contains ("\r")) {
+                    GLib.FileUtils.unlink (list_path);
+                    throw new GLib.IOError.INVALID_ARGUMENT ("Invalid newline in input path");
+                }
                 sb.append_printf ("file '%s'\n", p.replace ("'", "'\\''"));
             }
             GLib.FileUtils.set_contents (list_path, sb.str);

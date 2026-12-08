@@ -86,6 +86,7 @@ namespace RecGo {
         private Gtk.Entry live_server_entry;
         private Gtk.PasswordEntry live_key_entry;
         private bool is_live_streaming_session = false;
+        private bool recording_failed = false;
         private bool guard_live_ui = false;
 
         public signal void control_state_changed ();
@@ -773,7 +774,6 @@ namespace RecGo {
             live_platform_dropdown.set_selected (plat);
             live_server_entry.set_text (settings.get_string ("live-server-url", "rtmp://a.rtmp.youtube.com/live2"));
             live_server_entry.set_editable (plat == 2);
-            live_key_entry.set_text (settings.get_string ("live-stream-key", ""));
             live_stream_switch.set_active (settings.get_boolean ("live-stream-enabled", false));
             guard_live_ui = false;
             reset_record_button_ui ();
@@ -1180,12 +1180,6 @@ namespace RecGo {
                 }
             });
 
-            live_key_entry.changed.connect (() => {
-                if (!guard_live_ui) {
-                    settings.set_string ("live-stream-key", live_key_entry.get_text ());
-                }
-            });
-
             live_stream_switch.notify["active"].connect (() => {
                 if (guard_live_ui) return;
                 settings.set_boolean ("live-stream-enabled", live_stream_switch.get_active ());
@@ -1349,6 +1343,7 @@ namespace RecGo {
             cfg.output_path = go_live ? "" : out_path;
             cfg.rtmp_url = rtmp_url;
             is_live_streaming_session = go_live;
+            recording_failed = false;
 
             try {
                 recorder = new Gst.Recorder (cfg);
@@ -1356,6 +1351,7 @@ namespace RecGo {
                     on_recorder_stopped ();
                 });
                 recorder.error.connect ((msg) => {
+                    recording_failed = true;
                     active_session = null;
                     mic_level_bar.set_value (0.0);
                     toast_overlay.add_toast (new Adw.Toast ("Recorder error: %s".printf (msg)));
@@ -1406,8 +1402,12 @@ namespace RecGo {
                 status_label.set_text ("Pipeline error: %s".printf (e.message));
                 toast_overlay.add_toast (new Adw.Toast ("GStreamer error: %s".printf (e.message)));
                 recorder = null;
+                is_live_streaming_session = false;
                 if (cam_toggle.get_active ()) {
                     start_camera_previews ();
+                }
+                if (active_session != null) {
+                    start_screen_previews_from_session (active_session);
                 }
             }
         }
@@ -1416,14 +1416,16 @@ namespace RecGo {
             if (!is_recording || recorder == null)
                 return;
             bool paused = btn_pause.get_active ();
-            is_paused = paused;
-            preview.set_recording_state (true, paused);
             try {
                 if (paused) recorder.pause ();
                 else recorder.resume ();
             } catch (GLib.Error e) {
                 warning ("Pause/Resume failed: %s", e.message);
+                btn_pause.set_active (!paused);
+                return;
             }
+            is_paused = paused;
+            preview.set_recording_state (true, paused);
             status_label.set_text (paused ? "Recording Paused" : "Recording Resumed");
             toast_overlay.add_toast (new Adw.Toast (paused ? "Recording paused" : "Recording resumed"));
             control_state_changed ();
@@ -1543,8 +1545,10 @@ namespace RecGo {
             uint64 recorded_secs = elapsed_seconds;
             bool do_replay_extract = is_replay_buffer_save;
             bool was_live = is_live_streaming_session;
+            bool had_error = recording_failed;
             is_replay_buffer_save = false;
             is_live_streaming_session = false;
+            recording_failed = false;
 
             recorder = null;
             is_recording = false;
@@ -1584,6 +1588,12 @@ namespace RecGo {
             int64[] marker_arr = new int64[recording_markers.length];
             for (uint i = 0; i < recording_markers.length; i++) {
                 marker_arr[i] = recording_markers.get (i);
+            }
+
+            if (had_error) {
+                status_label.set_text (was_live ? "Live stream failed" : "Recording failed");
+                control_state_changed ();
+                return;
             }
 
             if (was_live) {

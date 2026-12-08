@@ -6,6 +6,7 @@ namespace RecGo {
         private Adw.Carousel carousel;
         private Gtk.Button btn_prev;
         private Gtk.Button btn_next;
+        private bool settings_dirty = false;
 
         public signal void preferences_applied ();
 
@@ -71,6 +72,13 @@ namespace RecGo {
             });
             nav.append (btn_prev);
 
+            this.closed.connect (() => {
+                if (settings_dirty) {
+                    settings_dirty = false;
+                    preferences_applied ();
+                }
+            });
+
             btn_next = new Gtk.Button.with_label ("Next");
             btn_next.add_css_class ("suggested-action");
             btn_next.clicked.connect (() => {
@@ -79,7 +87,6 @@ namespace RecGo {
                 if (pos + 1 < n) {
                     carousel.scroll_to (carousel.get_nth_page (pos + 1), true);
                 } else {
-                    preferences_applied ();
                     close ();
                 }
             });
@@ -122,7 +129,7 @@ namespace RecGo {
                 uint sel = layout_row.get_selected ();
                 if (sel < layout_keys.length) {
                     settings.set_string ("layout-preset", layout_keys[sel]);
-                    preferences_applied ();
+                    settings_dirty = true;
                 }
             });
             group.add (layout_row);
@@ -143,7 +150,7 @@ namespace RecGo {
                 uint sel = cd_row.get_selected ();
                 if (sel < cd_vals.length) {
                     settings.set_uint ("countdown-seconds", cd_vals[sel]);
-                    preferences_applied ();
+                    settings_dirty = true;
                 }
             });
             group.add (cd_row);
@@ -167,7 +174,7 @@ namespace RecGo {
             mic_row.set_active (settings.get_boolean ("mic-enabled", true));
             mic_row.notify["active"].connect (() => {
                 settings.set_boolean ("mic-enabled", mic_row.get_active ());
-                preferences_applied ();
+                settings_dirty = true;
             });
             group.add (mic_row);
 
@@ -192,7 +199,7 @@ namespace RecGo {
                         unowned var c = supported_codecs.get (sel);
                         settings.set_string ("video-codec", c.id);
                         settings.set_string ("container-format", Gst.get_extension_for_container (c.container));
-                        preferences_applied ();
+                        settings_dirty = true;
                     }
                 });
                 group.add (codec_row);
@@ -214,7 +221,7 @@ namespace RecGo {
                 uint sel = fps_row.get_selected ();
                 if (sel < fps_vals.length) {
                     settings.set_uint ("target-fps", fps_vals[sel]);
-                    preferences_applied ();
+                    settings_dirty = true;
                 }
             });
             group.add (fps_row);
@@ -227,7 +234,7 @@ namespace RecGo {
             var page = make_tour_page (
                 "network-transmit-symbolic",
                 "Edit, Chapters & Go Live",
-                "Mark live chapters (Ctrl+M), trim clips in Edit mode (including Vertical 9:16), or stream straight to YouTube Live and Twitch.tv."
+                "Mark live chapters (Ctrl+Alt+Shift+M), trim clips in Edit mode (including Vertical 9:16), or stream straight to YouTube Live and Twitch.tv."
             );
 
             var group = new Adw.PreferencesGroup ();

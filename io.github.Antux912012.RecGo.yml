@@ -11,13 +11,12 @@ finish-args:
   - --socket=pulseaudio
   - --device=all
   - --filesystem=xdg-videos
-  - --filesystem=xdg-run/pipewire-0
-  - --talk-name=org.freedesktop.portal.Desktop
-  - --own-name=io.github.Antux912012.RecGo
-  - --talk-name=org.kde.StatusNotifierWatcher
+  - --filesystem=xdg-run/pipewire-0:ro
 modules:
   - name: recgo
     buildsystem: meson
+    config-opts:
+      - --buildtype=release
     sources:
       - type: dir
         path: .

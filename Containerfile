@@ -9,6 +9,7 @@ RUN dnf install -y --setopt=install_weak_deps=False \
     gtk4-devel \
     libadwaita-devel \
     glib2-devel \
+    json-glib-devel \
     gstreamer1-devel \
     gstreamer1-plugins-base-devel \
     gstreamer1-plugins-bad-free-devel \

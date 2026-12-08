@@ -25,6 +25,7 @@ namespace RecGo {
         private string? last_export_path = null;
         private Gst.Editor editor;
         private bool is_exporting = false;
+        private bool guard_clip_select = false;
         private uint shuttle_timer_id = 0;
         private int shuttle_dir = 0; // -1 = reverse (J), 0 = stopped (K), 1 = forward (L)
 
@@ -220,12 +221,16 @@ namespace RecGo {
             clip_list.add_css_class ("boxed-list");
             clip_list.set_selection_mode (Gtk.SelectionMode.SINGLE);
             clip_list.row_selected.connect ((row) => {
+                if (guard_clip_select) return;
                 if (row != null) {
                     int idx = row.get_index ();
                     if (idx >= 0 && (uint) idx < clip_paths.length) {
                         load_clip (clip_paths.get ((uint) idx));
                     }
                 }
+            });
+            this.destroy.connect (() => {
+                stop_shuttle ();
             });
 
             var bin_scroll = new Gtk.ScrolledWindow ();
@@ -421,7 +426,9 @@ namespace RecGo {
             }
             var row = clip_list.get_row_at_index (found);
             if (row != null) {
+                guard_clip_select = true;
                 clip_list.select_row (row);
+                guard_clip_select = false;
             }
             load_clip (path, marker_ms);
         }
@@ -437,9 +444,12 @@ namespace RecGo {
             btn_play_pause.set_sensitive (true);
             btn_export.set_sensitive (!is_exporting);
 
+            bool duration_loaded = false;
             media_file.notify["duration"].connect (() => {
+                if (duration_loaded) return;
                 int64 dur_us = media_file.get_duration ();
                 if (dur_us > 0) {
+                    duration_loaded = true;
                     timeline.load_duration_ms (dur_us / 1000);
                     if (initial_markers != null) {
                         for (int i = 0; i < initial_markers.length; i++) {

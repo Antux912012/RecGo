@@ -1,5 +1,5 @@
 Name:           recgo
-Version:        0.3.2
+Version:        0.4.0
 Release:        1%{?dist}
 Summary:        GPU-accelerated screen, window, and multi-webcam recorder for GNOME 51
 
@@ -15,12 +15,14 @@ BuildRequires:  pkgconfig(gtk4) >= 4.14
 BuildRequires:  pkgconfig(libadwaita-1) >= 1.5
 BuildRequires:  pkgconfig(gio-2.0)
 BuildRequires:  pkgconfig(gio-unix-2.0)
+BuildRequires:  pkgconfig(json-glib-1.0)
 BuildRequires:  pkgconfig(gstreamer-1.0) >= 1.20
 BuildRequires:  pkgconfig(gstreamer-app-1.0) >= 1.20
 BuildRequires:  pkgconfig(gstreamer-video-1.0) >= 1.20
 
 Requires:       gtk4 >= 4.14
 Requires:       libadwaita >= 1.5
+Requires:       json-glib
 Requires:       gstreamer1
 Requires:       gstreamer1-plugins-base
 Requires:       gstreamer1-plugins-good
@@ -50,9 +52,14 @@ and GNOME Shell integration.
 %{_datadir}/applications/io.github.Antux912012.RecGo.desktop
 %{_datadir}/glib-2.0/schemas/io.github.Antux912012.RecGo.gschema.xml
 %{_datadir}/metainfo/io.github.Antux912012.RecGo.metainfo.xml
-%{_datadir}/icons/hicolor/*/apps/io.github.Antux912012.RecGo.*
+%{_datadir}/icons/hicolor/*/apps/io.github.Antux912012.RecGo*
 
 %changelog
+* Tue Dec 08 2026 Antonio De Gaetano <antux912012@users.noreply.github.com> - 0.4.0-1
+- Add OBS-style YouTube Live and Twitch.tv RTMP(S) streaming
+- Add startup Welcome & Setup Tour dialog
+- Add MCP stdio server (recgo --mcp) and creator workflow enhancements
+
 * Fri Nov 20 2026 Antonio De Gaetano <antux912012@users.noreply.github.com> - 0.3.1-1
 - Add SafeSettings fallback wrapper so missing keys in outdated GSettings schemas (such as Flatpak wrapper schemas) no longer abort startup
 

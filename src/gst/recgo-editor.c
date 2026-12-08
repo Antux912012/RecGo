@@ -109,10 +109,12 @@ on_ffmpeg_done (GObject *source, GAsyncResult *res, gpointer user_data)
 
     cleanup_pipeline (self);
 
-    if (ok) {
+    if (was_cancelled) {
+        g_signal_emit (self, signals[SIGNAL_FINISHED], 0, FALSE, "Export cancelled");
+    } else if (ok) {
         g_signal_emit (self, signals[SIGNAL_PROGRESS], 0, 1.0);
         g_signal_emit (self, signals[SIGNAL_FINISHED], 0, TRUE, NULL);
-    } else if (!was_cancelled) {
+    } else {
         g_signal_emit (self, signals[SIGNAL_FINISHED], 0, FALSE,
                        err ? err->message : "FFmpeg export failed");
     }
@@ -293,7 +295,9 @@ recgo_editor_cancel (RecGoEditor *self)
     if (!self->exporting)
         return;
     if (self->cancellable) {
+        /* Async FFmpeg export: let on_ffmpeg_done clean up & emit SIGNAL_FINISHED once */
         g_cancellable_cancel (self->cancellable);
+        return;
     }
     cleanup_pipeline (self);
     g_signal_emit (self, signals[SIGNAL_FINISHED], 0, FALSE, "Export cancelled");

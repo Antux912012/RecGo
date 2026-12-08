@@ -11,7 +11,7 @@ podman run --rm --network=host \
     "${BUILDER_IMAGE}" \
     snapcraft pack --destructive-mode --verbosity=brief
 
-SNAP_FILE="$(ls -1t "${PROJECT_DIR}"/recgo_*.snap | head -n 1)"
+SNAP_FILE="$(ls -1t "${PROJECT_DIR}"/rec-go_*.snap | head -n 1)"
 if [[ -z "${SNAP_FILE}" || ! -f "${SNAP_FILE}" ]]; then
     echo "ERROR: No recgo_*.snap artifact found after snapcraft pack" >&2
     exit 1

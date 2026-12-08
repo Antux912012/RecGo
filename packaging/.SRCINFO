@@ -1,6 +1,6 @@
 pkgbase = recgo
 	pkgdesc = GPU-accelerated screen, window, and multi-webcam recorder for GNOME
-	pkgver = 0.3.1
+	pkgver = 0.4.0
 	pkgrel = 1
 	url = https://github.com/Antux912012/RecGo
 	arch = x86_64
@@ -13,16 +13,18 @@ pkgbase = recgo
 	depends = gtk4>=4.14
 	depends = libadwaita>=1.5
 	depends = glib2>=2.76
+	depends = json-glib
 	depends = gstreamer>=1.20
 	depends = gst-plugins-base>=1.20
 	depends = gst-plugins-good>=1.20
 	depends = gst-plugins-bad>=1.20
 	depends = gst-plugin-pipewire
 	depends = hicolor-icon-theme
+	optdepends = ffmpeg: Replay Buffer, NLE export presets, and MCP media tools
 	optdepends = gst-plugins-ugly: additional software codecs
 	optdepends = gst-libav: FFmpeg-based GStreamer plugins
 	optdepends = gstreamer-vaapi: legacy VA-API hardware video acceleration
-	source = recgo-0.3.1.tar.gz::https://github.com/Antux912012/RecGo/archive/refs/tags/v0.3.1.tar.gz
+	source = recgo-0.4.0.tar.gz::https://github.com/Antux912012/RecGo/archive/refs/tags/v0.4.0.tar.gz
 	sha256sums = SKIP
 
 pkgname = recgo

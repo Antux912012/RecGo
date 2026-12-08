@@ -4,7 +4,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-VERSION="0.3.2"
+VERSION="0.4.0"
 DEB_NAME="recgo_${VERSION}-1_amd64.deb"
 STAGE_DIR="${PROJECT_DIR}/deb-staging"
 IMAGE="${RECGO_DEB_CONTAINER:-docker.io/library/debian:sid}"
@@ -18,7 +18,7 @@ podman run --rm --network=host --user 0:0 \
     "${IMAGE}" \
     bash -c "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         gcc meson ninja-build valac pkg-config dpkg-dev \
-        libgtk-4-dev libadwaita-1-dev libglib2.0-dev \
+        libgtk-4-dev libadwaita-1-dev libglib2.0-dev libjson-glib-dev \
         libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev && \
         meson setup build-deb --prefix=/usr && \
         meson compile -C build-deb && \
@@ -30,7 +30,7 @@ Version: ${VERSION}-1
 Section: video
 Priority: optional
 Architecture: amd64
-Depends: libgtk-4-1 (>= 4.14), libadwaita-1-0 (>= 1.5), libglib2.0-0, libgstreamer1.0-0 (>= 1.20), libgstreamer-plugins-base1.0-0 (>= 1.20), gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-pipewire
+Depends: libgtk-4-1 (>= 4.14), libadwaita-1-0 (>= 1.5), libglib2.0-0, libjson-glib-1.0-0, libgstreamer1.0-0 (>= 1.20), libgstreamer-plugins-base1.0-0 (>= 1.20), gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-pipewire, ffmpeg
 Maintainer: Antonio De Gaetano <antux912012@users.noreply.github.com>
 Homepage: https://github.com/Antux912012/RecGo
 Description: GPU-accelerated screen, window, and multi-webcam recorder for GNOME

@@ -15,6 +15,7 @@
   <url type="homepage">https://github.com/Antux912012/RecGo</url>
   <url type="bugtracker">https://github.com/Antux912012/RecGo/issues</url>
   <url type="vcs-browser">https://github.com/Antux912012/RecGo</url>
+  <content_rating type="oars-1.1" />
   <screenshots>
     <screenshot type="default">
       <image type="source" width="1180" height="740">https://raw.githubusercontent.com/Antux912012/RecGo/main/data/screenshots/01-studio-main.png</image>
@@ -30,6 +31,17 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.4.0" date="2026-12-08">
+      <description>
+        <p>Release v0.4.0 adds OBS-style Live Streaming, a Startup Welcome &amp; Setup Tour, an MCP Server for AI video editors, and creator workflow upgrades:</p>
+        <ul>
+          <li>YouTube Live &amp; Twitch.tv Streaming: Stream H.264 + AAC over FLV/RTMP(S) directly from the Studio header bar with platform presets and masked stream key input.</li>
+          <li>Welcome &amp; Setup Tour: Interactive 3-page onboarding carousel to configure default layout, countdown timer, microphone, video encoder, and target FPS on first launch.</li>
+          <li>MCP Server (recgo --mcp): Model Context Protocol stdio server exposing recording controls, media probing, silence detection, trimming, frame extraction, and clip concatenation.</li>
+          <li>Creator Tools &amp; Editor Upgrades: Live microphone VU meter, YouTube/FFmpeg chapter markers, Vertical 9:16 Shorts export preset, timeline Undo/Redo, and security/reliability hardening.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.2" date="2026-11-25">
       <description>
         <p>Release v0.3.2 introduces Multi-Screen recording, improved Cam + Window capture, Multi-Microphone live mute, a simplified Kdenlive-inspired Edit Mode, and a refreshed vector icon:</p>

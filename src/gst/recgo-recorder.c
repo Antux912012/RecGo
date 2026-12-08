@@ -154,7 +154,7 @@ validate_rtmp_url (const gchar *url)
     if (!g_str_has_prefix (url, "rtmp://") && !g_str_has_prefix (url, "rtmps://"))
         return FALSE;
     for (const gchar *p = url; *p; p++) {
-        if (g_ascii_iscntrl (*p) || g_ascii_isspace (*p) || *p == '"')
+        if (g_ascii_iscntrl (*p) || g_ascii_isspace (*p) || *p == '"' || *p == '\\')
             return FALSE;
     }
     return TRUE;
@@ -166,7 +166,7 @@ validate_output_path (const gchar *path)
     if (!path || !*path)
         return FALSE;
     for (const gchar *p = path; *p; p++) {
-        if (g_ascii_iscntrl (*p) || *p == '"')
+        if (g_ascii_iscntrl (*p) || *p == '"' || *p == '\\')
             return FALSE;
     }
     return TRUE;
@@ -635,8 +635,8 @@ build_pipeline_attempt (RecGoRecorder *self,
     gchar *sink_tail = NULL;
     if (is_live) {
         const gchar *rtmp_sink = recgo_has_gst_element ("rtmp2sink") ? "rtmp2sink" : "rtmpsink";
-        sink_tail = g_strdup_printf ("%s name=mux ! %s location=\"%s\"",
-                                     muxer_spec, rtmp_sink, cfg->rtmp_url);
+        sink_tail = g_strdup_printf ("%s name=mux ! %s name=rtmp_out",
+                                     muxer_spec, rtmp_sink);
     } else {
         sink_tail = g_strdup_printf ("%s name=mux ! filesink location=\"%s\"",
                                      muxer_spec, cfg->output_path);
@@ -672,6 +672,7 @@ build_pipeline_attempt (RecGoRecorder *self,
                 g_array_free (dup_fds, TRUE);
                 g_string_free (pre_encode, TRUE);
                 g_string_free (enc_opts, TRUE);
+                g_free (sink_tail);
                 g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
                              "Failed to duplicate PipeWire screen FD");
                 return FALSE;
@@ -694,6 +695,7 @@ build_pipeline_attempt (RecGoRecorder *self,
             g_string_free (pipeline_str, TRUE);
             g_string_free (pre_encode, TRUE);
             g_string_free (enc_opts, TRUE);
+            g_free (sink_tail);
             g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
                          "Invalid camera source configuration");
             return FALSE;
@@ -867,7 +869,7 @@ build_pipeline_attempt (RecGoRecorder *self,
     g_free (sink_tail);
 
     GError *parse_err = NULL;
-    GstElement *el = gst_parse_launch (pipeline_str->str, &parse_err);
+    GstElement *el = gst_parse_launch_full (pipeline_str->str, NULL, GST_PARSE_FLAG_FATAL_ERRORS, &parse_err);
     g_string_free (pipeline_str, TRUE);
 
     if (!el) {
@@ -878,6 +880,13 @@ build_pipeline_attempt (RecGoRecorder *self,
         g_array_free (boxes, TRUE);
         g_propagate_error (error, parse_err);
         return FALSE;
+    }
+    if (is_live) {
+        GstElement *rtmp_el = gst_bin_get_by_name (GST_BIN (el), "rtmp_out");
+        if (rtmp_el) {
+            g_object_set (rtmp_el, "location", cfg->rtmp_url, NULL);
+            gst_object_unref (rtmp_el);
+        }
     }
     g_array_free (dup_fds, TRUE);
 
@@ -1013,7 +1022,7 @@ recgo_recorder_new (const RecGoRecordConfig *cfg, GError **error)
     self->cfg.overlay_scale = cfg->overlay_scale;
     self->cfg.image_config = cfg->image_config;
     self->cfg.codec = has_rtmp ? RECGO_CODEC_H264 : cfg->codec;
-    self->cfg.container = cfg->container;
+    self->cfg.container = has_rtmp ? RECGO_CONTAINER_MP4 : cfg->container;
     self->cfg.prefer_gpu_compositing = cfg->prefer_gpu_compositing;
     self->cfg.target_fps = cfg->target_fps;
     self->cfg.performance_mode = cfg->performance_mode;
@@ -1117,6 +1126,7 @@ on_bus_message (GstBus *bus, GstMessage *msg, gpointer user_data)
 {
     (void) bus;
     RecGoRecorder *self = RECGO_RECORDER (user_data);
+    g_object_ref (self);
 
     switch (GST_MESSAGE_TYPE (msg)) {
     case GST_MESSAGE_EOS:
@@ -1153,6 +1163,7 @@ on_bus_message (GstBus *bus, GstMessage *msg, gpointer user_data)
     default:
         break;
     }
+    g_object_unref (self);
     return TRUE;
 }
 
@@ -1160,9 +1171,11 @@ static gboolean
 on_stop_safety_timeout (gpointer user_data)
 {
     RecGoRecorder *self = RECGO_RECORDER (user_data);
+    g_object_ref (self);
     self->stop_timeout_id = 0;
     if (self->stopping)
         finish_stop (self);
+    g_object_unref (self);
     return G_SOURCE_REMOVE;
 }
 

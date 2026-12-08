@@ -59,7 +59,9 @@ recgo_export_preset_label (RecGoExportPreset preset)
 static gboolean
 validate_ffmpeg_path (const gchar *path)
 {
-    if (!path || !*path)
+    if (!path || !*path || *path == '-')
+        return FALSE;
+    if (strstr (path, "://") != NULL || g_str_has_prefix (path, "concat:"))
         return FALSE;
     for (const gchar *p = path; *p; p++) {
         if (g_ascii_iscntrl (*p))
@@ -401,6 +403,12 @@ recgo_ffmpeg_export_async (const gchar *input_path,
         g_object_unref (task);
         return;
     }
+    if (!input_path || !g_file_test (input_path, G_FILE_TEST_IS_REGULAR)) {
+        g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
+                                 "Input file does not exist");
+        g_object_unref (task);
+        return;
+    }
 
     GPtrArray *argv = recgo_ffmpeg_build_argv (input_path, output_path, segments, n_segments, opts, &err);
     if (!argv) {
@@ -452,6 +460,11 @@ recgo_ffmpeg_export_sync (const gchar *input_path,
     if (!recgo_ffmpeg_available ()) {
         g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
                      "ffmpeg and ffprobe are not installed in PATH");
+        return FALSE;
+    }
+    if (!input_path || !g_file_test (input_path, G_FILE_TEST_IS_REGULAR)) {
+        g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
+                     "Input file does not exist");
         return FALSE;
     }
 
