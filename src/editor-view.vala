@@ -339,7 +339,8 @@ namespace RecGo {
                 Gst.export_preset_label (Gst.ExportPreset.PRORES_MOV),
                 Gst.export_preset_label (Gst.ExportPreset.ARCHIVAL_FFV1),
                 Gst.export_preset_label (Gst.ExportPreset.GIF_WEBP),
-                Gst.export_preset_label (Gst.ExportPreset.AUDIO_ONLY)
+                Gst.export_preset_label (Gst.ExportPreset.AUDIO_ONLY),
+                Gst.export_preset_label (Gst.ExportPreset.VERTICAL_9_16)
             });
             preset_dropdown.set_selected (1); // Default: Web / H.264 (MP4)
             preset_dropdown.set_tooltip_text ("FFmpeg Deliver Export Preset");
@@ -535,6 +536,7 @@ namespace RecGo {
             case 3: return Gst.ExportPreset.ARCHIVAL_FFV1;
             case 4: return Gst.ExportPreset.GIF_WEBP;
             case 5: return Gst.ExportPreset.AUDIO_ONLY;
+            case 6: return Gst.ExportPreset.VERTICAL_9_16;
             case 1:
             default:
                 return Gst.ExportPreset.H264_MP4;

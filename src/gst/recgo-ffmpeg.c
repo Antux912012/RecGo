@@ -25,6 +25,7 @@ recgo_export_preset_extension (RecGoExportPreset preset)
         return "webp";
     case RECGO_EXPORT_AUDIO_ONLY:
         return "m4a";
+    case RECGO_EXPORT_VERTICAL_9_16:
     case RECGO_EXPORT_STREAM_COPY:
     case RECGO_EXPORT_H264_MP4:
     default:
@@ -48,6 +49,8 @@ recgo_export_preset_label (RecGoExportPreset preset)
         return "Animated WebP";
     case RECGO_EXPORT_AUDIO_ONLY:
         return "Audio Only (AAC / M4A)";
+    case RECGO_EXPORT_VERTICAL_9_16:
+        return "Vertical 9:16 Shorts (MP4)";
     default:
         return "Web / H.264 (MP4)";
     }
@@ -185,11 +188,23 @@ recgo_ffmpeg_build_argv (const gchar *input_path,
     g_ptr_array_add (argv, g_strdup ("-i"));
     g_ptr_array_add (argv, g_strdup (input_path));
 
+    gchar *chapters_path = g_strconcat (input_path, ".chapters.txt", NULL);
+    gboolean has_chapters = (local_opts.preset != RECGO_EXPORT_GIF_WEBP &&
+                             local_opts.preset != RECGO_EXPORT_AUDIO_ONLY &&
+                             g_file_test (chapters_path, G_FILE_TEST_IS_REGULAR));
+    if (has_chapters) {
+        g_ptr_array_add (argv, g_strdup ("-i"));
+        g_ptr_array_add (argv, chapters_path);
+    } else {
+        g_free (chapters_path);
+    }
+
     gboolean want_video = (local_opts.preset != RECGO_EXPORT_AUDIO_ONLY);
     gboolean want_audio = (local_opts.preset != RECGO_EXPORT_GIF_WEBP) && probe_has_audio (input_path);
     gboolean need_even_dims = (local_opts.preset == RECGO_EXPORT_H264_MP4 ||
                                local_opts.preset == RECGO_EXPORT_STREAM_COPY ||
                                local_opts.preset == RECGO_EXPORT_GIF_WEBP);
+    gboolean is_vertical = (local_opts.preset == RECGO_EXPORT_VERTICAL_9_16);
 
     GString *fc = g_string_new (NULL);
     GString *concat_inputs = g_string_new (NULL);
@@ -198,7 +213,9 @@ recgo_ffmpeg_build_argv (const gchar *input_path,
         gchar *s = format_sec_ascii (segments[i].start_ms);
         gchar *e = format_sec_ascii (segments[i].end_ms);
         if (want_video) {
-            if (need_even_dims) {
+            if (is_vertical) {
+                g_string_append_printf (fc, "[0:v]trim=start=%s:end=%s,setpts=PTS-STARTPTS,crop=min(iw\\,ih*9/16):ih,scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1[v%u];", s, e, i);
+            } else if (need_even_dims) {
                 g_string_append_printf (fc, "[0:v]trim=start=%s:end=%s,setpts=PTS-STARTPTS,scale=trunc(iw/2)*2:trunc(ih/2)*2[v%u];", s, e, i);
             } else {
                 g_string_append_printf (fc, "[0:v]trim=start=%s:end=%s,setpts=PTS-STARTPTS[v%u];", s, e, i);
@@ -253,6 +270,10 @@ recgo_ffmpeg_build_argv (const gchar *input_path,
         g_ptr_array_add (argv, g_strdup ("-map"));
         g_ptr_array_add (argv, g_strdup ("[aout]"));
     }
+    if (has_chapters) {
+        g_ptr_array_add (argv, g_strdup ("-map_metadata"));
+        g_ptr_array_add (argv, g_strdup ("1"));
+    }
 
     switch (local_opts.preset) {
     case RECGO_EXPORT_PRORES_MOV:
@@ -286,6 +307,7 @@ recgo_ffmpeg_build_argv (const gchar *input_path,
         g_ptr_array_add (argv, g_strdup ("-b:a"));
         g_ptr_array_add (argv, g_strdup ("192k"));
         break;
+    case RECGO_EXPORT_VERTICAL_9_16:
     case RECGO_EXPORT_STREAM_COPY:
     case RECGO_EXPORT_H264_MP4:
     default:

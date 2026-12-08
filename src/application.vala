@@ -127,6 +127,8 @@ namespace RecGo {
                     win.toggle_pause_action ();
                 } else if (id == "cycle-webcam-shape") {
                     win.cycle_webcam_shape_action ();
+                } else if (id == "add-chapter-marker") {
+                    win.add_live_chapter_marker ();
                 }
             });
             shortcuts_client.start_async.begin ();

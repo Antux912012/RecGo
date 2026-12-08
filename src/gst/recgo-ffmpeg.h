@@ -16,7 +16,8 @@ typedef enum {
     RECGO_EXPORT_PRORES_MOV = 2,
     RECGO_EXPORT_ARCHIVAL_FFV1 = 3,
     RECGO_EXPORT_GIF_WEBP = 4,
-    RECGO_EXPORT_AUDIO_ONLY = 5
+    RECGO_EXPORT_AUDIO_ONLY = 5,
+    RECGO_EXPORT_VERTICAL_9_16 = 6
 } RecGoExportPreset;
 
 typedef struct {

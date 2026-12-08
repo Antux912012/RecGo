@@ -134,7 +134,7 @@ namespace RecGo {
                     "input_path:string:Input media file*",
                     "output_path:string:Optional output file path (auto-generated in Videos if omitted)",
                     "segments:array:Array of {start_ms, end_ms} objects*",
-                    "preset:string:Export preset (stream_copy|h264_mp4|prores_mov|archival_ffv1|gif_webp|audio_only)",
+                    "preset:string:Export preset (stream_copy|h264_mp4|prores_mov|archival_ffv1|gif_webp|audio_only|vertical_9_16)",
                     "normalize_audio:boolean:Apply EBU R128 -16 LUFS loudnorm",
                     "reduce_noise:boolean:Apply highpass=80 + afftdn noise reduction"
                 }
@@ -423,6 +423,7 @@ namespace RecGo {
             case "archival_ffv1": return Gst.ExportPreset.ARCHIVAL_FFV1;
             case "gif_webp": return Gst.ExportPreset.GIF_WEBP;
             case "audio_only": return Gst.ExportPreset.AUDIO_ONLY;
+            case "vertical_9_16": return Gst.ExportPreset.VERTICAL_9_16;
             case "h264_mp4":
             default:
                 return Gst.ExportPreset.H264_MP4;

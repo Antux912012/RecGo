@@ -50,6 +50,7 @@ G_DEFINE_FINAL_TYPE (RecGoRecorder, recgo_recorder, G_TYPE_OBJECT)
 enum {
     SIGNAL_STOPPED,
     SIGNAL_ERROR,
+    SIGNAL_AUDIO_LEVEL,
     N_SIGNALS
 };
 
@@ -376,6 +377,9 @@ append_audio_branch (GString *s, const SavedRecordConfig *cfg)
     const gchar *mute_str = cfg->mic_enabled ? "false" : "true";
     gboolean has_vol = recgo_has_gst_element ("volume");
 
+    gboolean has_level = recgo_has_gst_element ("level");
+    const gchar *level_frag = has_level ? "level name=audio_level post-messages=TRUE interval=100000000 ! " : "";
+
     if (cfg->separate_audio_tracks && cfg->microphones->len > 1) {
         for (guint i = 0; i < cfg->microphones->len; i++) {
             const RecGoDeviceInfo *mic = g_ptr_array_index (cfg->microphones, i);
@@ -389,6 +393,8 @@ append_audio_branch (GString *s, const SavedRecordConfig *cfg)
                 src);
             if (has_vol)
                 g_string_append_printf (s, "volume name=mic_vol_%u mute=%s ! ", i, mute_str);
+            if (i == 0)
+                g_string_append (s, level_frag);
             g_string_append_printf (s, "%s ! queue ! mux.", audio_enc);
             g_free (src);
         }
@@ -396,7 +402,8 @@ append_audio_branch (GString *s, const SavedRecordConfig *cfg)
         g_string_append_printf (s,
             " audiomixer name=amix latency=40000000 alignment-threshold=40000000 ! "
             "audioconvert ! audioresample ! audiorate ! "
-            "audio/x-raw,format=F32LE,rate=48000,channels=2 ! %s ! queue ! mux.",
+            "audio/x-raw,format=F32LE,rate=48000,channels=2 ! %s%s ! queue ! mux.",
+            level_frag,
             audio_enc);
 
         for (guint i = 0; i < cfg->microphones->len; i++) {
@@ -423,7 +430,7 @@ append_audio_branch (GString *s, const SavedRecordConfig *cfg)
             src);
         if (has_vol)
             g_string_append_printf (s, "volume name=mic_vol_0 mute=%s ! ", mute_str);
-        g_string_append_printf (s, "%s ! queue ! mux.", audio_enc);
+        g_string_append_printf (s, "%s%s ! queue ! mux.", level_frag, audio_enc);
         g_free (src);
     }
 }
@@ -1091,6 +1098,22 @@ on_bus_message (GstBus *bus, GstMessage *msg, gpointer user_data)
         finish_stop (self);
         break;
     }
+    case GST_MESSAGE_ELEMENT: {
+        const GstStructure *st = gst_message_get_structure (msg);
+        if (st && gst_structure_has_name (st, "level")) {
+            const GValue *peak_val = gst_structure_get_value (st, "peak");
+            if (peak_val && G_VALUE_HOLDS (peak_val, G_TYPE_VALUE_ARRAY)) {
+                GValueArray *arr = (GValueArray *) g_value_get_boxed (peak_val);
+                gdouble max_db = -90.0;
+                for (guint i = 0; arr && i < arr->n_values; i++) {
+                    gdouble v = g_value_get_double (g_value_array_get_nth (arr, i));
+                    if (v > max_db) max_db = v;
+                }
+                g_signal_emit (self, signals[SIGNAL_AUDIO_LEVEL], 0, max_db);
+            }
+        }
+        break;
+    }
     default:
         break;
     }
@@ -1347,6 +1370,13 @@ recgo_recorder_class_init (RecGoRecorderClass *klass)
         G_SIGNAL_RUN_LAST,
         0, NULL, NULL, NULL,
         G_TYPE_NONE, 1, G_TYPE_STRING);
+
+    signals[SIGNAL_AUDIO_LEVEL] = g_signal_new (
+        "audio-level",
+        G_TYPE_FROM_CLASS (klass),
+        G_SIGNAL_RUN_LAST,
+        0, NULL, NULL, NULL,
+        G_TYPE_NONE, 1, G_TYPE_DOUBLE);
 }
 
 static void

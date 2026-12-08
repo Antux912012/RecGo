@@ -191,6 +191,7 @@ namespace RecGo.Gst {
 
         public signal void stopped ();
         public signal void error (string message);
+        public signal void audio_level (double peak_db);
     }
 
     [CCode (cname = "RecGoExportPreset", cprefix = "RECGO_EXPORT_", has_type_id = false, cheader_filename = "recgo-ffmpeg.h")]
@@ -200,7 +201,8 @@ namespace RecGo.Gst {
         PRORES_MOV,
         ARCHIVAL_FFV1,
         GIF_WEBP,
-        AUDIO_ONLY
+        AUDIO_ONLY,
+        VERTICAL_9_16
     }
 
     [CCode (cname = "RecGoFfmpegExportOptions", has_type_id = false, cheader_filename = "recgo-ffmpeg.h")]

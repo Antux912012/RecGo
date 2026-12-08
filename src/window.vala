@@ -50,6 +50,7 @@ namespace RecGo {
         private Gtk.Button btn_replay;
         private Gtk.Label osd_dot;
         private Gtk.Label osd_text;
+        private Gtk.LevelBar mic_level_bar;
         private Adw.ViewSwitcher switcher;
         private Gtk.Box size_box;
 
@@ -444,6 +445,14 @@ namespace RecGo {
 
             var left_status_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12);
             left_status_box.append (osd_box);
+            mic_level_bar = new Gtk.LevelBar.for_interval (0.0, 1.0);
+            mic_level_bar.set_size_request (72, 10);
+            mic_level_bar.set_valign (Gtk.Align.CENTER);
+            mic_level_bar.set_tooltip_text ("Live Microphone Peak Level (VU)");
+            mic_level_bar.add_offset_value (Gtk.LEVEL_BAR_OFFSET_LOW, 0.25);
+            mic_level_bar.add_offset_value (Gtk.LEVEL_BAR_OFFSET_HIGH, 0.80);
+            mic_level_bar.add_offset_value (Gtk.LEVEL_BAR_OFFSET_FULL, 0.95);
+            left_status_box.append (mic_level_bar);
             left_status_box.append (status_label);
             action_bar.pack_start (left_status_box);
 
@@ -1198,7 +1207,13 @@ namespace RecGo {
                     on_recorder_stopped ();
                 });
                 recorder.error.connect ((msg) => {
+                    active_session = null;
+                    mic_level_bar.set_value (0.0);
                     toast_overlay.add_toast (new Adw.Toast ("Recorder error: %s".printf (msg)));
+                });
+                recorder.audio_level.connect ((peak_db) => {
+                    double norm = ((peak_db + 60.0) / 60.0).clamp (0.0, 1.0);
+                    mic_level_bar.set_value (norm);
                 });
 
                 recorder.start ();
@@ -1270,7 +1285,7 @@ namespace RecGo {
             recorder.stop_async ();
         }
 
-        private void add_live_chapter_marker () {
+        public void add_live_chapter_marker () {
             if (!is_recording)
                 return;
             int64 ms = (int64) elapsed_seconds * 1000;
@@ -1307,7 +1322,10 @@ namespace RecGo {
             if (videos_dir == null) videos_dir = "/tmp";
             var now = new GLib.DateTime.now_local ();
             string ts = now.format ("%Y-%m-%d_%H-%M-%S") ?? "replay";
-            string out_path = GLib.Path.build_filename (videos_dir, "RecGo-Replay-%s.mp4".printf (ts));
+            string src_ext = "mp4";
+            if (src_path.down ().has_suffix (".webm")) src_ext = "webm";
+            else if (src_path.down ().has_suffix (".mkv")) src_ext = "mkv";
+            string out_path = GLib.Path.build_filename (videos_dir, "RecGo-Replay-%s.%s".printf (ts, src_ext));
 
             uint64 total_ms = (elapsed_seconds > 0) ? elapsed_seconds * 1000 : 30000;
             uint64 start_ms = (total_ms > 30000) ? (total_ms - 30000) : 0;
@@ -1339,14 +1357,22 @@ namespace RecGo {
             if (markers_ms.length == 0)
                 return;
             var sb = new GLib.StringBuilder (";FFMETADATA1\n");
+            var yt = new GLib.StringBuilder ("00:00 Intro\n");
             for (int i = 0; i < markers_ms.length; i++) {
                 int64 start = markers_ms[i];
                 int64 end = (i + 1 < markers_ms.length) ? markers_ms[i + 1] : (start + 1000);
                 sb.append_printf ("[CHAPTER]\nTIMEBASE=1/1000\nSTART=%s\nEND=%s\ntitle=Chapter %d\n",
                                   start.to_string (), end.to_string (), i + 1);
+                int total_s = (int) (int64.max (0, start) / 1000);
+                yt.append_printf ("%02d:%02d Chapter %d\n", total_s / 60, total_s % 60, i + 1);
             }
             try {
                 GLib.FileUtils.set_contents (video_path + ".chapters.txt", sb.str);
+                GLib.FileUtils.set_contents (video_path + ".youtube.txt", yt.str);
+                var disp = Gdk.Display.get_default ();
+                if (disp != null) {
+                    disp.get_clipboard ().set_text (yt.str);
+                }
             } catch (GLib.Error e) {
                 // Non-fatal
             }

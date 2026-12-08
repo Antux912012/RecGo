@@ -284,6 +284,7 @@ namespace RecGo {
                 add_shortcut (shortcuts, "start-stop-recording", "Start or Stop Recording", "<Control><Alt><Shift>R");
                 add_shortcut (shortcuts, "pause-resume-recording", "Pause or Resume Recording", "<Control><Alt><Shift>P");
                 add_shortcut (shortcuts, "cycle-webcam-shape", "Change Webcam Shape", "<Control><Alt><Shift>C");
+                add_shortcut (shortcuts, "add-chapter-marker", "Add Live Chapter Marker", "<Control><Alt><Shift>M");
 
                 string bind_tok = PortalClient.next_token ("recgo_gs_bind");
                 var bind_opts = new GLib.VariantBuilder (new GLib.VariantType ("a{sv}"));
