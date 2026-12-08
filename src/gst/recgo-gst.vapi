@@ -226,6 +226,12 @@ namespace RecGo.Gst {
                                            FfmpegExportOptions? opts,
                                            GLib.Cancellable? cancellable = null) throws GLib.Error;
 
+    [CCode (cname = "recgo_ffmpeg_export_sync", cheader_filename = "recgo-ffmpeg.h")]
+    public bool ffmpeg_export_sync (string input_path,
+                                    string output_path,
+                                    [CCode (array_length_type = "guint")] EditSegment[] segments,
+                                    FfmpegExportOptions? opts) throws GLib.Error;
+
     [CCode (cname = "RecGoEditSegment", has_type_id = false, cheader_filename = "recgo-ffmpeg.h")]
     public struct EditSegment {
         public uint64 start_ms;

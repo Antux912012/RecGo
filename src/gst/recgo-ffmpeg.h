@@ -50,4 +50,11 @@ void recgo_ffmpeg_export_async (const gchar *input_path,
 gboolean recgo_ffmpeg_export_finish (GAsyncResult *result,
                                      GError **error);
 
+gboolean recgo_ffmpeg_export_sync (const gchar *input_path,
+                                   const gchar *output_path,
+                                   const RecGoEditSegment *segments,
+                                   guint n_segments,
+                                   const RecGoFfmpegExportOptions *opts,
+                                   GError **error);
+
 G_END_DECLS

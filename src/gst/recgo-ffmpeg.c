@@ -88,6 +88,33 @@ build_audio_filter_chain (const RecGoFfmpegExportOptions *opts)
     return g_string_free (af, FALSE);
 }
 
+static gboolean
+probe_has_audio (const gchar *input_path)
+{
+    gchar *ffprobe = g_find_program_in_path ("ffprobe");
+    if (!ffprobe)
+        return TRUE;
+
+    const gchar *argv[] = {
+        ffprobe, "-v", "error", "-select_streams", "a",
+        "-show_entries", "stream=index", "-of", "csv=p=0",
+        input_path, NULL
+    };
+    gchar *stdout_buf = NULL;
+    gboolean has_audio = TRUE;
+    GSubprocess *proc = g_subprocess_newv (argv, G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, NULL);
+    if (proc) {
+        if (g_subprocess_communicate_utf8 (proc, NULL, NULL, &stdout_buf, NULL, NULL) &&
+            g_subprocess_get_successful (proc)) {
+            has_audio = (stdout_buf != NULL && g_strstrip (stdout_buf)[0] != '\0');
+        }
+        g_free (stdout_buf);
+        g_object_unref (proc);
+    }
+    g_free (ffprobe);
+    return has_audio;
+}
+
 GPtrArray *
 recgo_ffmpeg_build_argv (const gchar *input_path,
                          const gchar *output_path,
@@ -159,7 +186,10 @@ recgo_ffmpeg_build_argv (const gchar *input_path,
     g_ptr_array_add (argv, g_strdup (input_path));
 
     gboolean want_video = (local_opts.preset != RECGO_EXPORT_AUDIO_ONLY);
-    gboolean want_audio = (local_opts.preset != RECGO_EXPORT_GIF_WEBP);
+    gboolean want_audio = (local_opts.preset != RECGO_EXPORT_GIF_WEBP) && probe_has_audio (input_path);
+    gboolean need_even_dims = (local_opts.preset == RECGO_EXPORT_H264_MP4 ||
+                               local_opts.preset == RECGO_EXPORT_STREAM_COPY ||
+                               local_opts.preset == RECGO_EXPORT_GIF_WEBP);
 
     GString *fc = g_string_new (NULL);
     GString *concat_inputs = g_string_new (NULL);
@@ -168,7 +198,11 @@ recgo_ffmpeg_build_argv (const gchar *input_path,
         gchar *s = format_sec_ascii (segments[i].start_ms);
         gchar *e = format_sec_ascii (segments[i].end_ms);
         if (want_video) {
-            g_string_append_printf (fc, "[0:v]trim=start=%s:end=%s,setpts=PTS-STARTPTS[v%u];", s, e, i);
+            if (need_even_dims) {
+                g_string_append_printf (fc, "[0:v]trim=start=%s:end=%s,setpts=PTS-STARTPTS,scale=trunc(iw/2)*2:trunc(ih/2)*2[v%u];", s, e, i);
+            } else {
+                g_string_append_printf (fc, "[0:v]trim=start=%s:end=%s,setpts=PTS-STARTPTS[v%u];", s, e, i);
+            }
         }
         if (want_audio) {
             g_string_append_printf (fc, "[0:a]atrim=start=%s:end=%s,asetpts=PTS-STARTPTS[a%u];", s, e, i);
@@ -383,4 +417,42 @@ recgo_ffmpeg_export_finish (GAsyncResult *result, GError **error)
 {
     g_return_val_if_fail (G_IS_TASK (result), FALSE);
     return g_task_propagate_boolean (G_TASK (result), error);
+}
+
+gboolean
+recgo_ffmpeg_export_sync (const gchar *input_path,
+                          const gchar *output_path,
+                          const RecGoEditSegment *segments,
+                          guint n_segments,
+                          const RecGoFfmpegExportOptions *opts,
+                          GError **error)
+{
+    if (!recgo_ffmpeg_available ()) {
+        g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
+                     "ffmpeg and ffprobe are not installed in PATH");
+        return FALSE;
+    }
+
+    GPtrArray *argv = recgo_ffmpeg_build_argv (input_path, output_path, segments, n_segments, opts, error);
+    if (!argv)
+        return FALSE;
+
+    GSubprocess *proc = g_subprocess_newv ((const gchar * const *) argv->pdata,
+                                           G_SUBPROCESS_FLAGS_STDERR_PIPE,
+                                           error);
+    g_ptr_array_unref (argv);
+    if (!proc)
+        return FALSE;
+
+    gchar *stderr_buf = NULL;
+    gboolean ok = g_subprocess_communicate_utf8 (proc, NULL, NULL, NULL, &stderr_buf, error);
+    if (ok && !g_subprocess_get_successful (proc)) {
+        g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                     "FFmpeg export failed: %s",
+                     (stderr_buf && *stderr_buf) ? g_strstrip (stderr_buf) : "unknown error");
+        ok = FALSE;
+    }
+    g_free (stderr_buf);
+    g_object_unref (proc);
+    return ok;
 }

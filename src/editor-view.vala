@@ -22,6 +22,7 @@ namespace RecGo {
 
         private GLib.GenericArray<string> clip_paths = new GLib.GenericArray<string> ();
         private string? active_clip_path = null;
+        private string? last_export_path = null;
         private Gst.Editor editor;
         private bool is_exporting = false;
         private uint shuttle_timer_id = 0;
@@ -41,7 +42,11 @@ namespace RecGo {
                 btn_cancel_export.set_visible (false);
                 export_progress.set_visible (false);
                 if (success) {
-                    toast_requested ("Exported edited video to Videos folder");
+                    string name = (last_export_path != null) ? GLib.Path.get_basename (last_export_path) : "Videos folder";
+                    toast_requested ("Exported: %s".printf (name));
+                    if (last_export_path != null && GLib.FileUtils.test (last_export_path, GLib.FileTest.EXISTS)) {
+                        add_and_select_clip (last_export_path);
+                    }
                 } else {
                     toast_requested (err_msg ?? "Export failed");
                 }
@@ -86,6 +91,32 @@ namespace RecGo {
                     return true;
                 } else if (keyval == Gdk.Key.Delete || keyval == Gdk.Key.BackSpace) {
                     perform_ripple_delete ();
+                    return true;
+                } else if (ctrl && (state & Gdk.ModifierType.SHIFT_MASK) != 0 && lower == Gdk.Key.z) {
+                    if (timeline.redo ()) {
+                        update_timecode_labels ();
+                        toast_requested ("Redo timeline edit");
+                    }
+                    return true;
+                } else if (ctrl && lower == Gdk.Key.y) {
+                    if (timeline.redo ()) {
+                        update_timecode_labels ();
+                        toast_requested ("Redo timeline edit");
+                    }
+                    return true;
+                } else if (ctrl && lower == Gdk.Key.z) {
+                    if (timeline.undo ()) {
+                        update_timecode_labels ();
+                        toast_requested ("Undo timeline edit");
+                    }
+                    return true;
+                } else if (keyval == Gdk.Key.Left) {
+                    bool shift = (state & Gdk.ModifierType.SHIFT_MASK) != 0;
+                    step_ms (shift ? -1000 : -33);
+                    return true;
+                } else if (keyval == Gdk.Key.Right) {
+                    bool shift = (state & Gdk.ModifierType.SHIFT_MASK) != 0;
+                    step_ms (shift ? 1000 : 33);
                     return true;
                 } else if (lower == Gdk.Key.m) {
                     timeline.add_marker_at_playhead ();
@@ -438,17 +469,23 @@ namespace RecGo {
             }
         }
 
-        private void step_seconds (int delta_s) {
+        private void step_ms (int64 delta_ms) {
             if (media_file == null || timeline.duration_ms <= 0) return;
-            int64 target = (timeline.position_ms + (int64) delta_s * 1000).clamp (0, timeline.duration_ms);
+            int64 target = (timeline.position_ms + delta_ms).clamp (0, timeline.duration_ms);
             media_file.seek (target * 1000);
             timeline.update_position_ms (target);
             update_timecode_labels ();
         }
 
+        private void step_seconds (int delta_s) {
+            step_ms ((int64) delta_s * 1000);
+        }
+
         private static string fmt_ms (int64 ms) {
-            int total_s = (int) (int64.max (0, ms) / 1000);
-            return "%02d:%02d".printf (total_s / 60, total_s % 60);
+            int64 clamped = int64.max (0, ms);
+            int total_s = (int) (clamped / 1000);
+            int frac_ms = (int) (clamped % 1000);
+            return "%02d:%02d.%03d".printf (total_s / 60, total_s % 60, frac_ms);
         }
 
         private void update_timecode_labels () {
@@ -542,6 +579,7 @@ namespace RecGo {
                 btn_cancel_export.set_visible (true);
                 export_progress.set_fraction (0.0);
                 export_progress.set_visible (true);
+                last_export_path = out_path;
                 editor.export_with_preset_async (active_clip_path,
                                                  out_path,
                                                  segs,

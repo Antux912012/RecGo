@@ -32,6 +32,8 @@ namespace RecGo {
 
         private GLib.GenericArray<TimelineSegment> segments = new GLib.GenericArray<TimelineSegment> ();
         private GLib.GenericArray<TimelineMarker> markers = new GLib.GenericArray<TimelineMarker> ();
+        private GLib.GenericArray<GLib.GenericArray<TimelineSegment>> undo_stack = new GLib.GenericArray<GLib.GenericArray<TimelineSegment>> ();
+        private GLib.GenericArray<GLib.GenericArray<TimelineSegment>> redo_stack = new GLib.GenericArray<GLib.GenericArray<TimelineSegment>> ();
 
         private enum DragTarget { NONE, PLAYHEAD, IN_HANDLE, OUT_HANDLE }
         private DragTarget drag_target = DragTarget.NONE;
@@ -103,12 +105,51 @@ namespace RecGo {
             add_controller (drag);
         }
 
+        private GLib.GenericArray<TimelineSegment> snapshot_segments () {
+            var copy = new GLib.GenericArray<TimelineSegment> ();
+            for (uint i = 0; i < segments.length; i++) {
+                var s = segments.get (i);
+                copy.add (new TimelineSegment (s.start_ms, s.end_ms));
+            }
+            return copy;
+        }
+
+        private void push_undo_snapshot () {
+            undo_stack.add (snapshot_segments ());
+            if (undo_stack.length > 50) {
+                undo_stack.remove_index (0);
+            }
+            redo_stack.remove_range (0, redo_stack.length);
+        }
+
+        public bool undo () {
+            if (undo_stack.length == 0) return false;
+            redo_stack.add (snapshot_segments ());
+            segments = undo_stack.get (undo_stack.length - 1);
+            undo_stack.remove_index (undo_stack.length - 1);
+            segments_changed ();
+            queue_draw ();
+            return true;
+        }
+
+        public bool redo () {
+            if (redo_stack.length == 0) return false;
+            undo_stack.add (snapshot_segments ());
+            segments = redo_stack.get (redo_stack.length - 1);
+            redo_stack.remove_index (redo_stack.length - 1);
+            segments_changed ();
+            queue_draw ();
+            return true;
+        }
+
         public void load_duration_ms (int64 dur_ms) {
             duration_ms = int64.max (0, dur_ms);
             in_point_ms = 0;
             out_point_ms = duration_ms;
             position_ms = 0;
             segments.remove_range (0, segments.length);
+            undo_stack.remove_range (0, undo_stack.length);
+            redo_stack.remove_range (0, redo_stack.length);
             if (duration_ms > 0) {
                 segments.add (new TimelineSegment (0, duration_ms));
             }
@@ -145,6 +186,7 @@ namespace RecGo {
             for (uint i = 0; i < segments.length; i++) {
                 var seg = segments.get (i);
                 if (position_ms > seg.start_ms + 150 && position_ms < seg.end_ms - 150) {
+                    push_undo_snapshot ();
                     int64 orig_end = seg.end_ms;
                     seg.end_ms = position_ms;
                     var right = new TimelineSegment (position_ms, orig_end);
@@ -164,6 +206,7 @@ namespace RecGo {
             for (uint i = 0; i < segments.length; i++) {
                 var seg = segments.get (i);
                 if (position_ms >= seg.start_ms && position_ms <= seg.end_ms) {
+                    push_undo_snapshot ();
                     segments.remove_index (i);
                     if (i < segments.length) {
                         position_ms = segments.get (i).start_ms;

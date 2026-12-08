@@ -19,6 +19,7 @@ gtk4_dep = dependency('gtk4', version: '>= 4.14')
 adw_dep = dependency('libadwaita-1', version: '>= 1.5')
 gio_dep = dependency('gio-2.0')
 gio_unix_dep = dependency('gio-unix-2.0')
+json_glib_dep = dependency('json-glib-1.0')
 gst_dep = dependency('gstreamer-1.0', version: '>= 1.20')
 gst_app_dep = dependency('gstreamer-app-1.0', version: '>= 1.20')
 gst_video_dep = dependency('gstreamer-video-1.0', version: '>= 1.20')
@@ -57,6 +58,7 @@ vala_sources = files(
   'src/portal.vala',
   'src/timeline-widget.vala',
   'src/editor-view.vala',
+  'src/mcp-server.vala',
 )
 
 executable(
@@ -68,6 +70,7 @@ executable(
     adw_dep,
     gio_dep,
     gio_unix_dep,
+    json_glib_dep,
     gst_dep,
     gst_app_dep,
     gst_video_dep,
