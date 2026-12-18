@@ -182,3 +182,9 @@ This project is licensed under the **GNU General Public License v3.0 (GPL-3.0-or
 See the [LICENSE](LICENSE) file for the full license text.
 
 Copyright (C) 2026 Antonio.
+
+---
+
+<p align="center">
+  <a href="https://lounge.ai/@antux912012"><img src="https://lounge.ai/api/badge/antux912012" alt="Antonio De Gaetano on AI Lounge" height="28"></a>
+</p>
