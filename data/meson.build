@@ -29,11 +29,6 @@ foreach size : ['32', '48', '64', '128', '256', '512']
 endforeach
 
 install_data(
-  'icons' / 'io.github.Antux912012.RecGo.svg',
-  install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps',
-)
-
-install_data(
   'icons' / 'io.github.Antux912012.RecGo-symbolic.svg',
   install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'symbolic' / 'apps',
 )
