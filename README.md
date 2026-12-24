@@ -1,5 +1,11 @@
 # RecGo
 
+<!-- gnome51-latest-release -->
+> **Latest Release (`v0.4.1` — GNOME 51 / Python 3.14):** Migrated to `org.gnome.Platform//51` with harmonized version metadata, updated Flatpak/Snapcraft packaging, and AppStream release notes.  
+> [GitHub Release](https) · [Snapcraft](//github.com/Antux912012/RecGo/releases/tag/v0.4.0-gnome51:https://snapcraft.io/rec-go)
+<!-- /gnome51-latest-release -->
+
+
 <p align="center">
   <img src="data/icons/io.github.Antux912012.RecGo_256x256.png" alt="RecGo Application Icon" width="128" height="128">
 </p>
