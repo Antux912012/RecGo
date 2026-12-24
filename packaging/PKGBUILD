@@ -1,6 +1,6 @@
 # Maintainer: Antonio De Gaetano <antux912012@users.noreply.github.com>
 pkgname=recgo
-pkgver=0.4.0
+pkgver=0.4.1
 pkgrel=1
 pkgdesc="GPU-accelerated screen, window, and multi-webcam recorder for GNOME"
 arch=('x86_64')

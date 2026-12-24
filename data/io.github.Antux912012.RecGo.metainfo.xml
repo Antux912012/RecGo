@@ -31,6 +31,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.4.1" date="2026-12-24">
+      <description>
+        <p>GNOME 51 / Python 3.14 runtime migration and version harmonization.</p>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-08">
       <description>
         <p>Release v0.4.0 adds OBS-style Live Streaming, a Startup Welcome &amp; Setup Tour, an MCP Server for AI video editors, and creator workflow upgrades:</p>

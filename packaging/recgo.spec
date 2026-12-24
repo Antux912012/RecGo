@@ -1,5 +1,5 @@
 Name:           recgo
-Version:        0.4.0
+Version:        0.4.1
 Release:        1%{?dist}
 Summary:        GPU-accelerated screen, window, and multi-webcam recorder for GNOME 51
 
@@ -55,6 +55,9 @@ and GNOME Shell integration.
 %{_datadir}/icons/hicolor/*/apps/io.github.Antux912012.RecGo*
 
 %changelog
+* Thu Dec 24 2026 Antonio De Gaetano <antux912012@users.noreply.github.com> - 0.4.1-1
+- GNOME 51 / Python 3.14 runtime migration and version harmonization
+
 * Tue Dec 08 2026 Antonio De Gaetano <antux912012@users.noreply.github.com> - 0.4.0-1
 - Add OBS-style YouTube Live and Twitch.tv RTMP(S) streaming
 - Add startup Welcome & Setup Tour dialog
